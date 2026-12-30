@@ -1,0 +1,54 @@
+{
+  "name": "bitpirate-relay",
+  "version": "0.1.0",
+  "description": "Local OpenAI-compatible relay for personal WorkBuddy shared credits with OpenCode integration, prompt-prefix caching observability, and native OS credential storage.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "bpr": "./bin/bpr.js",
+    "bitpirate-relay": "./bin/bpr.js"
+  },
+  "files": [
+    "bin/",
+    "dist/src/",
+    "LICENSE",
+    "README.md",
+    "README_EN.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "build:runtime": "tsc -p tsconfig.runtime.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "check": "npm run typecheck && npm run build && node --test dist/tests/*.test.js",
+    "prepack": "npm run build:runtime",
+    "dev": "node --use-env-proxy src/index.ts",
+    "start": "node --use-env-proxy dist/src/index.js",
+    "bpr": "node bin/bpr.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git"
+  },
+  "homepage": "https://github.com/zhangxq0606-ctrl/Bitpirate-Relay",
+  "bugs": {
+    "url": "https://github.com/zhangxq0606-ctrl/Bitpirate-Relay/issues"
+  },
+  "keywords": [
+    "openai-compatible",
+    "local-relay",
+    "opencode",
+    "workbuddy",
+    "prompt-caching",
+    "cli",
+    "macos",
+    "windows"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.13.6",
+    "typescript": "^7.0.2"
+  }
+}

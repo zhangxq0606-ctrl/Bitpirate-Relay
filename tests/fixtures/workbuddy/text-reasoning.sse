@@ -1,0 +1,7 @@
+data: {"id":"chatcmpl_text","model":"relay-test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"step 1"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl_text","model":"relay-test-model","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl_text","model":"relay-test-model","choices":[{"index":0,"delta":{"content":"!"},"finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":3}}
+
+data: [DONE]

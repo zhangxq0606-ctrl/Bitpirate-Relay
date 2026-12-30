@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { parseAuthTarget } from "../src/cli/auth-cli.js";
+import { mergeDomesticNoProxy, snapshotProxyEnv } from "../src/platform/proxy.js";
+
+const exec = promisify(execFile);
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, "../..");
+
+test("mergeDomesticNoProxy preserves caller proxy settings and adds loopback + China hosts", () => {
+  const env: NodeJS.ProcessEnv = { HTTPS_PROXY: "http://proxy.example:8888", NO_PROXY: "internal.local" };
+  mergeDomesticNoProxy(env);
+  assert.equal(env.HTTPS_PROXY, "http://proxy.example:8888");
+  assert.equal(env.NO_PROXY, "internal.local,localhost,127.0.0.1,::1,copilot.tencent.com,www.codebuddy.cn");
+  const snap = snapshotProxyEnv(env);
+  assert.equal(snap.HTTPS_PROXY, "http://proxy.example:8888");
+  assert.equal(snap.NO_PROXY, env.NO_PROXY);
+});
+
+test("parseAuthTarget parses site and named account options", () => {
+  assert.deepEqual(parseAuthTarget([]), { site: "cn", slotId: "workbuddy-cn", label: "China" });
+  assert.deepEqual(parseAuthTarget(["intl", "--account", "team"]), {
+    site: "intl",
+    accountName: "team",
+    slotId: "workbuddy-intl-team",
+    label: "International (team)",
+  });
+  assert.throws(() => parseAuthTarget(["unknown"]), /Unsupported site/);
+});
+
+test("bin/bpr.js runs offline commands under isolated BPR_HOME without modifying global config", async () => {
+  const home = await mkdtemp(join(tmpdir(), "bpr-cli-"));
+  try {
+    const bpr = join(repoRoot, "bin", "bpr.js");
+    const env = { ...process.env, BPR_HOME: home, BPR_SKIP_BUILD: "1" };
+    const version = await exec(process.execPath, [bpr, "--version"], { env });
+    assert.match(version.stdout.trim(), /^\d+\.\d+\.\d+$/);
+    const models = await exec(process.execPath, [bpr, "models"], { env });
+    assert.match(models.stdout, /bitpirate-relay\/workbuddy-cn\/kimi-k3\.2-flash/);
+    assert.match(models.stdout, /bitpirate-relay\/workbuddy-intl\/deepseek-v4\.1-flash/);
+
+    // Verify the re-exec path (--use-env-proxy) invokes main.js entrypoint properly.
+    await assert.rejects(
+      () => exec(process.execPath, [bpr, "serve", "status"], { env }),
+      (error: Error & { stdout?: string; code?: number }) => {
+        assert.equal(error.code, 1);
+        assert.match(error.stdout ?? "", /bpr serve: stopped/);
+        return true;
+      },
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

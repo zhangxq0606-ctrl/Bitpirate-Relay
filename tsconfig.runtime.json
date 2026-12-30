@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "noEmitOnError": true
+  },
+  "include": ["src/**/*.ts"]
+}

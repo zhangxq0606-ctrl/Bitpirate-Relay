@@ -1,0 +1,100 @@
+# Operations & Troubleshooting
+
+## Prerequisites
+
+- **OS**: Windows 10/11 (with PowerShell 7 `pwsh.exe`) or macOS 13+.
+- **Runtime**: Node.js `24+`.
+- **Client**: OpenCode `2.x` (optional if you use another OpenAI-compatible HTTP client).
+
+If npm requires a proxy in your shell, set it for the current session only:
+
+```bash
+export HTTP_PROXY=<proxy-url>
+export HTTPS_PROXY=<proxy-url>
+npm ci
+```
+
+`bpr` automatically merges `localhost`, `127.0.0.1`, `::1`, `copilot.tencent.com`, and `www.codebuddy.cn` into `NO_PROXY` for network commands so loopback and China endpoints bypass ambient proxies while international traffic keeps your shell proxy settings.
+
+## Authentication & Multi-Account Slots
+
+```bash
+# Default slots
+bpr auth login cn
+bpr auth login intl
+
+# Add a second named account (saved in <dataDir>/config.json; UID deduplicated per site)
+bpr auth login cn --account work
+bpr auth login intl --account personal
+
+# Refresh, inspect, or remove
+bpr auth refresh cn
+bpr auth refresh cn --account work
+bpr auth status
+bpr auth logout cn --account work
+```
+
+`bpr auth status` is read-only and offline. It exits `0` when at least one slot is `authorized` or `expiring` and no slot returns `error`.
+
+## Persistent Daemon & Autostart
+
+```bash
+bpr serve install     # Start/restart daemon on 127.0.0.1:17878 and update global OpenCode config
+bpr serve start       # Start daemon if stopped
+bpr serve restart     # Stop and restart daemon (run after updating code)
+bpr serve stop        # Stop daemon (unloads LaunchAgent first on macOS)
+bpr serve status      # Show daemon and autostart status
+bpr serve autostart   # Register login autostart
+bpr serve off         # Stop daemon and remove autostart (keeps OpenCode config)
+bpr serve doctor      # Read-only health check
+```
+
+### Platform Notes
+
+- **Windows**: `bpr serve autostart` creates `%LOCALAPPDATA%\BitpirateRelay\runtime\start-relay.vbs` and registers the `BitpirateRelay` Task Scheduler entry running via `wscript.exe //B //Nologo` so closing terminal windows never kills the daemon. If you restart the daemon from an IDE/host shell that terminates child process groups on restart, prefer `bpr serve stop` followed by `schtasks.exe /Run /TN BitpirateRelay`.
+- **macOS**: `bpr serve autostart` installs `~/Library/LaunchAgents/dev.bitpirate.relay.plist` (`RunAtLoad` + `KeepAlive`, login-only so the login Keychain is unlocked) and snapshots the current `node` path and proxy variables. Re-run `bpr serve autostart` after upgrading Node or changing proxy URLs.
+
+## Custom Configuration (`config.json`)
+
+Optional user configuration lives at:
+
+- Windows: `%LOCALAPPDATA%\BitpirateRelay\config.json`
+- macOS: `~/Library/Application Support/BitpirateRelay/config.json`
+- Override path root with `BPR_HOME`.
+
+```json
+{
+  "providerId": "bitpirate-relay",
+  "defaultModel": "workbuddy-cn/kimi-k3.2-flash",
+  "contextBudget": 262144,
+  "outputBudget": 65536,
+  "models": {
+    "my-new-model": {
+      "sites": ["cn"],
+      "images": true,
+      "reasoningEfforts": ["low", "high"],
+      "defaultReasoningEffort": "low"
+    }
+  }
+}
+```
+
+Environment variable overrides are documented in [`.env.example`](../.env.example).
+
+## Logs & Usage Ledger
+
+- **Request log** (`logs/relay.log`, rotates at 5 MiB to `relay.log.1`): allowlisted JSONL metadata (timing, token counts, cache hits, credit, prefix fingerprints, error code, `coldPrefix` flag). Never logs message contents, images, or credentials.
+- **Service log** (`logs/service.log`, rotates at 1 MiB to `service.log.1`): daemon lifecycle and background OAuth pre-refresh events.
+- **Usage ledger** (`usage.jsonl`, append-only, never rotated): summarize anytime with `bpr usage`.
+
+## Troubleshooting
+
+| Symptom | Cause & Action |
+|---|---|
+| `ECONNREFUSED` on `127.0.0.1:17878` | Daemon is not running; run `bpr serve status` then `bpr serve start` (or rerun `bpr serve install`). |
+| `warning: ... pins the transport for provider` | A project `opencode.json(c)` hardcodes `baseURL`/`apiKey` and shadows the global config written by `bpr serve install`. Remove that provider's `options` block from the project file. |
+| `UPSTREAM_AUTH_FAILED` (401/403) | Token missing/expired or rejected by upstream. Run `bpr auth status`, then `refresh` or `login`. A persistent 403 right after refresh indicates an account-side restriction rather than a local credential error. |
+| `RATE_LIMITED` (429) | Upstream throttling. Check `retryAfterMs` / `Retry-After` if present. Relay does not automatically retry 429 or switch accounts. |
+| `PROTOCOL_INCOMPATIBLE` | Upstream SSE format changed; check `logs/relay.log` error code and update adapter tests. |
+| `bpr` fails to locate `opencode` | Ensure OpenCode 2.x is installed and `opencode --version` works in your shell. |
+| macOS Keychain prompt or timeout | Run `bpr auth login` in an unlocked graphical login session; check `/usr/bin/security` availability. |
