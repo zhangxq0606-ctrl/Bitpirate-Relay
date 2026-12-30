@@ -1,6 +1,6 @@
 {
   "name": "bitpirate-relay",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local OpenAI-compatible relay for personal WorkBuddy shared credits with OpenCode integration, prompt-prefix caching observability, and native OS credential storage.",
   "license": "MIT",
   "type": "module",
