@@ -43,15 +43,15 @@ bpr serve autostart   # Optional: login autostart (Windows task / macOS LaunchAg
 bpr serve doctor      # Read-only health check for daemon, config alignment, autostart, and slots
 ```
 
-Other OpenAI-compatible clients can point at `http://127.0.0.1:17878/v1` using the local Bearer key stored in `runtime/service-key.json` inside the app data directory.
+Other OpenAI-compatible clients (including Pi) can connect to `http://127.0.0.1:17878/v1`. Run `bpr serve print-config pi` or `bpr serve print-config openai` for secret-free configuration snippets; the local Bearer key lives in `runtime/service-key.json` inside the app data directory.
 
 | Command | Description |
 |---|---|
 | `bpr [opencode args...]` | Launch OpenCode with an ephemeral relay |
 | `bpr auth login\|refresh\|status\|logout [cn\|intl] [--account <name>]` | Manage default or named account slots |
-| `bpr serve install\|start\|stop\|restart\|status\|autostart\|off\|doctor` | Manage persistent daemon and login autostart |
+| `bpr serve install\|start\|stop\|restart\|status\|autostart\|off\|doctor\|print-config` | Manage daemon, login autostart, and client snippets |
 | `bpr usage` | Summarize lifetime tokens, prefix cache hits, and credits |
-| `bpr models` / `bpr config [--dir <path>]` | Inspect enabled routes and effective OpenCode config |
+| `bpr models [--raw]` / `bpr config [--dir <path>]` | Inspect routes (`--raw` omits provider prefix) and config |
 
 ## Key Features
 

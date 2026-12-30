@@ -210,7 +210,8 @@ export async function launchOpenCode(args: string[], env: NodeJS.ProcessEnv = pr
   const descriptors = buildRouteDescriptors(accounts, catalog);
 
   if (args[0] === "models") {
-    for (const descriptor of descriptors) console.log(`${providerId}/${descriptor.id}`);
+    const raw = args.includes("--raw");
+    for (const descriptor of descriptors) console.log(raw ? descriptor.id : `${providerId}/${descriptor.id}`);
     return 0;
   }
 

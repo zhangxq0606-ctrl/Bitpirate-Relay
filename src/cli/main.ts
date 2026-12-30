@@ -27,11 +27,11 @@ Usage:
   bpr auth refresh [cn|intl] [--account <name>] Refresh stored OAuth token
   bpr auth status                               Show readiness of all configured slots
   bpr auth logout [cn|intl] [--account <name>]  Remove stored credential (and custom slot)
-  bpr serve <install|start|stop|restart|status|autostart|off|doctor>
-                                                Manage persistent daemon and global OpenCode config
+  bpr serve <install|start|stop|restart|status|autostart|off|doctor|print-config>
+                                                Manage persistent daemon and print client config snippets
   bpr usage                                     Summarize lifetime token/cache/credit ledger
   bpr config [--dir <path>]                     Inspect effective OpenCode Relay configuration
-  bpr models                                    List configured model routes
+  bpr models [--raw]                            List configured model routes (--raw omits provider prefix)
   bpr --version                                 Print version
   bpr --help                                    Print this help`);
 }

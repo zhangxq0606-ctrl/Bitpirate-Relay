@@ -54,6 +54,46 @@ bpr serve doctor      # Read-only health check
 - **Windows**: `bpr serve autostart` creates `%LOCALAPPDATA%\BitpirateRelay\runtime\start-relay.vbs` and registers the `BitpirateRelay` Task Scheduler entry running via `wscript.exe //B //Nologo` so closing terminal windows never kills the daemon. If you restart the daemon from an IDE/host shell that terminates child process groups on restart, prefer `bpr serve stop` followed by `schtasks.exe /Run /TN BitpirateRelay`.
 - **macOS**: `bpr serve autostart` installs `~/Library/LaunchAgents/dev.bitpirate.relay.plist` (`RunAtLoad` + `KeepAlive`, login-only so the login Keychain is unlocked) and snapshots the current `node` path and proxy variables. Re-run `bpr serve autostart` after upgrading Node or changing proxy URLs.
 
+## Pi & Generic OpenAI-Compatible Clients
+
+OpenCode is the primary end-to-end verified client. Pi and other OpenAI-compatible tools connect directly to the persistent daemon over standard OpenAI Chat Completions (`/v1/chat/completions`), using raw HTTP model IDs without the OpenCode provider prefix.
+
+### Pi (`~/.pi/agent/models.json`)
+
+Generate a secret-free snippet referencing `$BPR_API_KEY` and merge it into `~/.pi/agent/models.json`:
+
+```bash
+bpr serve start
+bpr serve print-config pi
+```
+
+Load the local daemon key into your shell session without hardcoding it in tracked files:
+
+```bash
+# macOS / Linux (requires jq)
+export BPR_API_KEY="$(jq -r '.apiKey' "$HOME/Library/Application Support/BitpirateRelay/runtime/service-key.json")"
+pi --offline --list-models
+```
+
+```powershell
+# Windows (PowerShell)
+$env:BPR_API_KEY = (Get-Content "$env:LOCALAPPDATA\BitpirateRelay\runtime\service-key.json" -Raw | ConvertFrom-Json).apiKey
+pi --offline --list-models
+```
+
+Generated model entries set `api: "openai-completions"`, `authHeader: true`, and compatibility flags (`supportsStore: false`, `supportsDeveloperRole: true`, `maxTokensField: "max_tokens"`, plus per-model `reasoning` / `supportsReasoningEffort` and `input` image capability derived from your active catalog).
+
+### Generic OpenAI-Compatible CLI / SDK
+
+Print the base URL, key file path, and raw model list:
+
+```bash
+bpr serve print-config openai
+bpr models --raw
+```
+
+Configure standard client variables (`OPENAI_BASE_URL=http://127.0.0.1:17878/v1`, `OPENAI_API_KEY=<apiKey from runtime/service-key.json>`) and pick any ID printed by `bpr models --raw`.
+
 ## Custom Configuration (`config.json`)
 
 Optional user configuration lives at:

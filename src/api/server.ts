@@ -48,7 +48,8 @@ async function route(
   dependencies: RelayDependencies,
   controllers: Set<AbortController>,
 ): Promise<void> {
-  if (request.method === "GET" && request.url === "/health") {
+  const pathname = normalizePathname(request.url);
+  if (request.method === "GET" && pathname === "/health") {
     writeJson(response, 200, { status: "ok" });
     return;
   }
@@ -60,7 +61,7 @@ async function route(
     return;
   }
 
-  if (request.method === "GET" && request.url === "/v1/models") {
+  if (request.method === "GET" && pathname === "/v1/models") {
     writeJson(response, 200, {
       object: "list",
       data: (dependencies.models ?? []).map((model) => ({
@@ -72,13 +73,13 @@ async function route(
     return;
   }
 
-  if (request.method === "GET" && request.url === "/v1/status") {
+  if (request.method === "GET" && pathname === "/v1/status") {
     const extra = dependencies.statusProvider ? await dependencies.statusProvider() : {};
     writeJson(response, 200, { status: "ok", ...extra });
     return;
   }
 
-  if (request.method === "POST" && request.url === "/v1/chat/completions") {
+  if (request.method === "POST" && pathname === "/v1/chat/completions") {
     const body = parseOpenAIChatRequest(await readJsonBody(request));
     const model = dependencies.models?.find((candidate) => candidate.id === body.model);
     if (!model) {
@@ -320,4 +321,9 @@ function errorBody(error: RelayError): Record<string, unknown> {
 function writeJson(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   response.end(JSON.stringify(body));
+}
+
+function normalizePathname(rawUrl: string | undefined): string {
+  const pathname = new URL(rawUrl ?? "/", "http://127.0.0.1").pathname;
+  return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 }

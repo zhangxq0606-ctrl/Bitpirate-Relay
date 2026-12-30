@@ -43,15 +43,15 @@ bpr serve autostart   # 可选：注册登录自启（Windows 无窗口任务 / 
 bpr serve doctor      # 只读体检：守护、配置对齐、自启与授权槽位
 ```
 
-其他 OpenAI 兼容客户端可直连 `http://127.0.0.1:17878/v1`，Bearer 密钥保存在本机数据目录的 `runtime/service-key.json`。
+其他 OpenAI 兼容客户端（含 Pi）可直连 `http://127.0.0.1:17878/v1`，执行 `bpr serve print-config pi` 或 `bpr serve print-config openai` 输出无密钥连接模板，Bearer 密钥保存在本机数据目录的 `runtime/service-key.json`。
 
 | 命令 | 说明 |
 |---|---|
 | `bpr [opencode args...]` | 临时端口一键拉起 OpenCode |
 | `bpr auth login\|refresh\|status\|logout [cn\|intl] [--account <name>]` | 管理默认或自定义命名账号槽位 |
-| `bpr serve install\|start\|stop\|restart\|status\|autostart\|off\|doctor` | 管理常驻守护与开机自启 |
+| `bpr serve install\|start\|stop\|restart\|status\|autostart\|off\|doctor\|print-config` | 管理常驻守护、自启与客户端配置模板 |
 | `bpr usage` | 汇总长期 Token、前缀缓存命中率与积分账本 |
-| `bpr models` / `bpr config [--dir <path>]` | 查看已启用路由与合并后的配置诊断 |
+| `bpr models [--raw]` / `bpr config [--dir <path>]` | 查看路由（`--raw` 去掉 Provider 前缀）与配置诊断 |
 
 ## 核心特点
 

@@ -27,6 +27,7 @@ import {
 } from "../platform/autostart.js";
 import { ensureSecureDir, resolveAppPaths, writeSecureFile } from "../platform/paths.js";
 import { buildAuthStatusEntries } from "./auth-cli.js";
+import { buildOpenAIClientSummary, buildPiModelsConfig } from "./client-config.js";
 import { collectAuthStatus } from "./oauth-status.js";
 import { buildOpenCodeInlineConfig, buildRouteDescriptors, resolveDefaultRouteId, stripJsonc } from "./opencode-launch.js";
 
@@ -468,16 +469,52 @@ async function doctor(): Promise<void> {
   if (!healthy) process.exitCode = 1;
 }
 
+async function printClientConfig(target: string | undefined): Promise<void> {
+  if (target !== "pi" && target !== "openai") {
+    console.error("Usage: bpr serve print-config <pi|openai>");
+    process.exitCode = 2;
+    return;
+  }
+  const paths = resolveAppPaths();
+  const userConfig = await loadUserConfig(paths);
+  const providerId = resolveProviderId(userConfig, process.env);
+  const { accounts, catalog } = resolveConfiguredAccounts(userConfig, process.env);
+  const descriptors = buildRouteDescriptors(accounts, catalog);
+  const stored = await readJson(paths.stableStatePath).catch(() => undefined) as Partial<StableState> | undefined;
+  const port = typeof stored?.port === "number" && Number.isInteger(stored.port)
+    ? stored.port
+    : (parsePort(process.env.BPR_SERVICE_PORT) ?? DEFAULT_SERVICE_PORT);
+  const baseUrl = `http://${LOOPBACK}:${port}/v1`;
+
+  if (target === "pi") {
+    console.log(JSON.stringify(buildPiModelsConfig({
+      baseUrl,
+      providerId,
+      descriptors,
+      contextBudget: resolveContextBudget(userConfig),
+      outputBudget: resolveOutputBudget(userConfig),
+    }), null, 2));
+    return;
+  }
+
+  console.log(JSON.stringify(buildOpenAIClientSummary({
+    baseUrl,
+    keyFilePath: paths.stableStatePath,
+    models: descriptors.map(d => d.id),
+  }), null, 2));
+}
+
 function usage(): void {
-  console.log(`Usage: bpr serve <install|start|stop|restart|status|autostart|off|doctor>
-  install     Start/restart the persistent daemon and merge provider config into global OpenCode config
-  start       Start the persistent daemon if not already running
-  stop        Stop the daemon (unloads LaunchAgent first on macOS)
-  restart     Stop and restart the daemon
-  status      Show daemon and autostart status
-  autostart   Register login autostart (windowless VBS/schtasks on Windows, LaunchAgent on macOS)
-  off         Stop the daemon and remove autostart (keeps OpenCode global config)
-  doctor      Read-only diagnostics for daemon, config alignment, autostart, and auth slots`);
+  console.log(`Usage: bpr serve <install|start|stop|restart|status|autostart|off|doctor|print-config>
+  install                Start/restart the persistent daemon and merge provider config into global OpenCode config
+  start                  Start the persistent daemon if not already running
+  stop                   Stop the daemon (unloads LaunchAgent first on macOS)
+  restart                Stop and restart the daemon
+  status                 Show daemon and autostart status
+  autostart              Register login autostart (windowless VBS/schtasks on Windows, LaunchAgent on macOS)
+  off                    Stop the daemon and remove autostart (keeps OpenCode global config)
+  doctor                 Read-only diagnostics for daemon, config alignment, autostart, and auth slots
+  print-config <target>  Print secret-free client config snippet (pi | openai)`);
   process.exitCode = 2;
 }
 
@@ -498,6 +535,7 @@ export async function runService(args: string[]): Promise<void> {
   }
   if (command === "status") return await status();
   if (command === "doctor") return await doctor();
+  if (command === "print-config") return await printClientConfig(args[1]);
   if (command === "install") {
     const stable = await stableState();
     if (await probe()) await stop();

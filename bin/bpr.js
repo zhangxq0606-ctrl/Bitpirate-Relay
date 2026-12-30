@@ -33,6 +33,7 @@ function isOfflineCommand(args) {
   if (first === "--version" || first === "-v" || first === "version") return true;
   if (first === "usage" || first === "models") return true;
   if (first === "auth" && args[1] === "status") return true;
+  if (first === "serve" && args[1] === "print-config") return true;
   return false;
 }
 

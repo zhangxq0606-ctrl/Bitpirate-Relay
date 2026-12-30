@@ -16,11 +16,11 @@ const MAX_IMAGES_PER_MESSAGE = 8;
 export function parseOpenAIChatRequest(input: unknown): CanonicalRequest {
   const body = record(input, "request body");
   if (body.stream !== undefined && typeof body.stream !== "boolean") invalid("stream must be a boolean");
-  if (body.n !== undefined && body.n !== 1) invalid("Relay supports only n=1");
-  if (body.response_format !== undefined && record(body.response_format, "response_format").type !== "text") {
+  if (body.n !== undefined && body.n !== null && body.n !== 1) invalid("Relay supports only n=1");
+  if (body.response_format !== undefined && body.response_format !== null && record(body.response_format, "response_format").type !== "text") {
     invalid("Relay supports only response_format.type=text");
   }
-  if (body.logprobs === true || body.top_logprobs !== undefined || body.seed !== undefined) {
+  if (body.logprobs === true || (body.top_logprobs !== undefined && body.top_logprobs !== null) || (body.seed !== undefined && body.seed !== null)) {
     invalid("Relay does not support logprobs, top_logprobs, or seed");
   }
   const model = requiredString(body.model, "model");
@@ -33,11 +33,11 @@ export function parseOpenAIChatRequest(input: unknown): CanonicalRequest {
     messages: body.messages.map(parseMessage),
     stream: body.stream === true,
   };
-  if (body.tools !== undefined) {
+  if (body.tools !== undefined && body.tools !== null) {
     if (!Array.isArray(body.tools)) invalid("tools must be an array");
     request.tools = body.tools.map(parseTool);
   }
-  if (body.tool_choice !== undefined) request.toolChoice = parseToolChoice(body.tool_choice);
+  if (body.tool_choice !== undefined && body.tool_choice !== null) request.toolChoice = parseToolChoice(body.tool_choice);
 
   const generation: NonNullable<CanonicalRequest["generation"]> = {};
   const maxTokens = optionalNumber(body.max_completion_tokens ?? body.max_tokens, "max_tokens");
@@ -49,10 +49,10 @@ export function parseOpenAIChatRequest(input: unknown): CanonicalRequest {
   const stop = parseStop(body.stop);
   const parallelToolCalls = optionalBoolean(body.parallel_tool_calls, "parallel_tool_calls");
   const reasoningEffort = body.reasoning_effort ?? body.reasoningEffort;
-  if (reasoningEffort !== undefined && reasoningEffort !== "none" && reasoningEffort !== "low" && reasoningEffort !== "high" && reasoningEffort !== "max") {
+  if (reasoningEffort !== undefined && reasoningEffort !== null && reasoningEffort !== "none" && reasoningEffort !== "low" && reasoningEffort !== "high" && reasoningEffort !== "max") {
     invalid("reasoning_effort must be none, low, high, or max");
   }
-  if (body.reasoning_effort !== undefined && body.reasoningEffort !== undefined && body.reasoning_effort !== body.reasoningEffort) {
+  if (body.reasoning_effort !== undefined && body.reasoning_effort !== null && body.reasoningEffort !== undefined && body.reasoningEffort !== null && body.reasoning_effort !== body.reasoningEffort) {
     invalid("reasoning_effort and reasoningEffort must match");
   }
   if (maxTokens !== undefined) generation.maxTokens = maxTokens;
@@ -60,7 +60,7 @@ export function parseOpenAIChatRequest(input: unknown): CanonicalRequest {
   if (topP !== undefined) generation.topP = topP;
   if (stop !== undefined) generation.stop = stop;
   if (parallelToolCalls !== undefined) generation.parallelToolCalls = parallelToolCalls;
-  if (reasoningEffort !== undefined) generation.reasoningEffort = reasoningEffort;
+  if (reasoningEffort !== undefined && reasoningEffort !== null) generation.reasoningEffort = reasoningEffort;
   if (Object.keys(generation).length) request.generation = generation;
 
   return request;
@@ -188,20 +188,20 @@ function parseToolChoice(value: unknown): NonNullable<CanonicalRequest["toolChoi
 }
 
 function parseStop(value: unknown): string | string[] | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if (typeof value === "string") return value;
   if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value;
   invalid("stop must be a string or an array of strings");
 }
 
 function optionalNumber(value: unknown, name: string): number | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if (typeof value !== "number" || !Number.isFinite(value)) invalid(`${name} must be a finite number`);
   return value;
 }
 
 function optionalBoolean(value: unknown, name: string): boolean | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if (typeof value !== "boolean") invalid(`${name} must be a boolean`);
   return value;
 }

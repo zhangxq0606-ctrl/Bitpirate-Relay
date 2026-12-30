@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -44,6 +45,35 @@ test("bin/bpr.js runs offline commands under isolated BPR_HOME without modifying
     const models = await exec(process.execPath, [bpr, "models"], { env });
     assert.match(models.stdout, /bitpirate-relay\/workbuddy-cn\/kimi-k3\.2-flash/);
     assert.match(models.stdout, /bitpirate-relay\/workbuddy-intl\/deepseek-v4\.1-flash/);
+
+    const rawModels = await exec(process.execPath, [bpr, "models", "--raw"], { env });
+    assert.match(rawModels.stdout, /^workbuddy-cn\/kimi-k3\.2-flash$/m);
+    assert.ok(!rawModels.stdout.includes("bitpirate-relay/"));
+
+    const piOut = await exec(process.execPath, [bpr, "serve", "print-config", "pi"], { env });
+    const piConfig = JSON.parse(piOut.stdout) as {
+      $schema: string;
+      providers: Record<string, { api: string; apiKey: string; authHeader: boolean; baseUrl: string; models: Array<{ id: string; reasoning: boolean; input: string[]; compat: { maxTokensField: string; supportsStore: boolean; supportsReasoningEffort: boolean } }> }>;
+    };
+    const piProvider = piConfig.providers["bitpirate-relay"];
+    assert.equal(piConfig.$schema, "https://pi.dev/schemas/models.schema.json");
+    assert.equal(piProvider?.api, "openai-completions");
+    assert.equal(piProvider?.apiKey, "$BPR_API_KEY");
+    assert.equal(piProvider?.authHeader, true);
+    assert.equal(piProvider?.baseUrl, "http://127.0.0.1:17878/v1");
+    const kimi = piProvider?.models.find(m => m.id === "workbuddy-cn/kimi-k3.2-flash");
+    assert.equal(kimi?.reasoning, true);
+    assert.deepEqual(kimi?.input, ["text", "image"]);
+    assert.equal(kimi?.compat.maxTokensField, "max_tokens");
+    assert.equal(kimi?.compat.supportsStore, false);
+    assert.equal(kimi?.compat.supportsReasoningEffort, true);
+
+    const openaiOut = await exec(process.execPath, [bpr, "serve", "print-config", "openai"], { env });
+    const openaiSummary = JSON.parse(openaiOut.stdout) as { baseURL: string; apiKeyFile: string; models: string[] };
+    assert.equal(openaiSummary.baseURL, "http://127.0.0.1:17878/v1");
+    assert.ok(openaiSummary.apiKeyFile.includes("service-key.json"));
+    assert.ok(openaiSummary.models.includes("workbuddy-cn/kimi-k3.2-flash"));
+    assert.equal(existsSync(openaiSummary.apiKeyFile), false, "print-config must be read-only and never create service-key.json");
 
     // Verify the re-exec path (--use-env-proxy) invokes main.js entrypoint properly.
     await assert.rejects(

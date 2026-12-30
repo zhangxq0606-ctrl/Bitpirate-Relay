@@ -82,6 +82,16 @@ test("Relay server enforces auth, injects route defaultReasoningEffort, and expo
     });
     assert.equal(rateLimited.status, 429);
     assert.equal(rateLimited.headers.get("retry-after"), "7");
+
+    // Clients sending query strings or trailing slashes still match routes cleanly.
+    const modelsQuery = await fetch(`${url}/v1/models?foo=1`, { headers: { authorization: `Bearer ${apiKey}` } });
+    assert.equal(modelsQuery.status, 200);
+    const chatQuery = await fetch(`${url}/v1/chat/completions/?api-version=2025`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "workbuddy-cn/minimax-m4", messages: [{ role: "user", content: "hi" }] }),
+    });
+    assert.equal(chatQuery.status, 200);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
