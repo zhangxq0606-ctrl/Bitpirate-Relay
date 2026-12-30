@@ -8,8 +8,8 @@
     "node": ">=24"
   },
   "bin": {
-    "bpr": "./bin/bpr.js",
-    "bitpirate-relay": "./bin/bpr.js"
+    "bpr": "bin/bpr.js",
+    "bitpirate-relay": "bin/bpr.js"
   },
   "files": [
     "bin/",
@@ -31,7 +31,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git"
+    "url": "git+https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git"
   },
   "homepage": "https://github.com/zhangxq0606-ctrl/Bitpirate-Relay",
   "bugs": {

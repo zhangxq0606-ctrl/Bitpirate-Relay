@@ -20,16 +20,12 @@ Next: run `opencode` (or `bpr run "Summarize this repository"`).
 ### 1. 安装 CLI
 
 ```bash
-git clone https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git
-cd Bitpirate-Relay
-npm ci
-npm run build:runtime
-npm link
+npm install -g bitpirate-relay
 ```
 
 安装后即可在任意目录运行 `bpr`（或 `bitpirate-relay`）。默认 Provider ID 为 `bitpirate-relay`，默认守护端口为 `17878`，与现有本地配置互不冲突。
 
-> 发布 `v*` 标签后也可直接从 GitHub Releases 下载预编译 `.tgz` 并用 `npm i -g ./bitpirate-relay-<version>.tgz` 安装（仓库已内置 npm 发布工作流，待上架 npm 后可切为 `npm i -g bitpirate-relay`）。
+> 其他安装方式：从 [GitHub Releases](https://github.com/zhangxq0606-ctrl/Bitpirate-Relay/releases) 下载 `.tgz` 后运行 `npm install -g ./bitpirate-relay-<version>.tgz`；或源码安装（`git clone https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git && cd Bitpirate-Relay && npm ci && npm run build:runtime && npm link`）。
 
 ### 2. 一站式初始化
 

@@ -20,16 +20,12 @@ Requirements: Windows 10/11 (built-in Windows PowerShell 5.1 works out of the bo
 ### 1. Install the CLI
 
 ```bash
-git clone https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git
-cd Bitpirate-Relay
-npm ci
-npm run build:runtime
-npm link
+npm install -g bitpirate-relay
 ```
 
-Once linked, `bpr` (and `bitpirate-relay`) are available from any directory. Defaults use provider ID `bitpirate-relay` and daemon port `17878` to stay isolated from existing local setups.
+Once installed, `bpr` (and `bitpirate-relay`) are available from any directory. Defaults use provider ID `bitpirate-relay` and daemon port `17878` to stay isolated from existing local setups.
 
-> Once tagged releases (`v*`) are published, you can also install the prebuilt `.tgz` from GitHub Releases via `npm i -g ./bitpirate-relay-<version>.tgz` (the npm publish workflow is included for future registry publishing).
+> Alternative install methods: download a prebuilt `.tgz` from [GitHub Releases](https://github.com/zhangxq0606-ctrl/Bitpirate-Relay/releases) and run `npm install -g ./bitpirate-relay-<version>.tgz`, or build from source (`git clone https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git && cd Bitpirate-Relay && npm ci && npm run build:runtime && npm link`).
 
 ### 2. Run One-Step Setup
 
