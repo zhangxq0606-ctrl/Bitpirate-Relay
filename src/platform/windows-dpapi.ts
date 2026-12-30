@@ -5,9 +5,12 @@ import { RelayError } from "../core/errors.js";
 import type { WorkBuddyCredential, WorkBuddyCredentialStore } from "../adapters/workbuddy/auth.js";
 import { withNamedLock } from "./lock.js";
 import { resolveAppPaths } from "./paths.js";
+import { resolveWindowsPowerShell } from "./windows-shell.js";
 
 const SAVE_SCRIPT = `
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Security
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
 $path = $env:BPR_CREDENTIAL_PATH
 $plain = [Console]::In.ReadToEnd()
 $encrypted = [System.Security.Cryptography.ProtectedData]::Protect(
@@ -18,7 +21,11 @@ $directory = [System.IO.Path]::GetDirectoryName($path)
 $temporary = $path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
 try {
   [System.IO.File]::WriteAllBytes($temporary, $encrypted)
-  [System.IO.File]::Move($temporary, $path, $true)
+  if ([System.IO.File]::Exists($path)) {
+    [System.IO.File]::Replace($temporary, $path, [NullString]::Value)
+  } else {
+    [System.IO.File]::Move($temporary, $path)
+  }
 } finally {
   if ([System.IO.File]::Exists($temporary)) { [System.IO.File]::Delete($temporary) }
 }
@@ -26,6 +33,8 @@ try {
 
 const LOAD_SCRIPT = `
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Security
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $path = $env:BPR_CREDENTIAL_PATH
 if (-not [System.IO.File]::Exists($path)) { [Console]::Out.Write('BPR_CREDENTIAL_MISSING'); exit 2 }
 $encrypted = [System.IO.File]::ReadAllBytes($path)
@@ -117,7 +126,7 @@ export function parseStoredCredential(raw: string, errorMessage: string): WorkBu
 function runPowerShell(script: string, path: string, input?: string): Promise<{ code: number; stdout: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
-      "pwsh.exe",
+      resolveWindowsPowerShell(),
       ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
       {
         env: { ...process.env, BPR_CREDENTIAL_PATH: path },
@@ -135,7 +144,7 @@ function runPowerShell(script: string, path: string, input?: string): Promise<{ 
     child.stdin.on("error", () => {});
     child.once("error", () => {
       clearTimeout(timer);
-      reject(storeError("PowerShell 7 is required for Windows secure storage"));
+      reject(storeError("PowerShell is required for Windows secure storage"));
     });
     child.once("close", (code) => {
       clearTimeout(timer);

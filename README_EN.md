@@ -2,19 +2,20 @@
 
 # Bitpirate-Relay
 
-A loopback-only OpenAI-compatible local relay CLI for personal Tencent WorkBuddy shared credits, featuring OpenCode integration, prompt-prefix caching observability, native OS credential storage, and zero runtime dependencies.
+A loopback-only OpenAI-compatible local relay CLI for personal Tencent WorkBuddy shared credits, bringing them into OpenCode, Pi, and other OpenAI-compatible clients with prompt-prefix caching observability and native OS credential storage.
 
 ```text
-$ bpr auth login cn
-$ bpr serve install
-$ bpr usage
-Ledger: .../BitpirateRelay/usage.jsonl
-Total:  42 req | in 182,400 | cached 164,160 (90.0%) | out 9,210 | credit 1.42
+$ bpr init
+Environment: darwin / Node 24.x
+Detected clients: OpenCode=yes, Pi=no
+...
+Setup complete.
+Next: run `opencode` (or `bpr run "Summarize this repository"`).
 ```
 
 ## Quick Start
 
-Requirements: Windows or macOS, Node.js `24+`, and OpenCode `2.x` (OpenCode is optional if you call the local HTTP API directly).
+Requirements: Windows 10/11 (built-in Windows PowerShell 5.1 works out of the box; PowerShell 7 is used when present) or macOS 13+, Node.js `24+`, and OpenCode `2.x` or Pi (optional if calling the HTTP API directly).
 
 ### 1. Install the CLI
 
@@ -26,36 +27,37 @@ npm run build:runtime
 npm link
 ```
 
-Once linked, `bpr` (and `bitpirate-relay`) are available from any directory. Defaults use OpenCode provider ID `bitpirate-relay` and daemon port `17878` to stay isolated from existing local setups.
+Once linked, `bpr` (and `bitpirate-relay`) are available from any directory. Defaults use provider ID `bitpirate-relay` and daemon port `17878` to stay isolated from existing local setups.
 
-### 2. Authorize and Run
+> Once tagged releases (`v*`) are published, you can also install the prebuilt `.tgz` from GitHub Releases via `npm i -g ./bitpirate-relay-<version>.tgz` (the npm publish workflow is included for future registry publishing).
+
+### 2. Run One-Step Setup
 
 ```bash
-# Authorize your own account via browser OAuth (`cn` default, or `intl`)
-bpr auth login cn
-
-# Mode A: Launch OpenCode with an ephemeral loopback relay (exits cleanly, no global edits)
-bpr run -m bitpirate-relay/workbuddy-cn/kimi-k3.2-flash "Summarize this repository"
-
-# Mode B: Install the persistent daemon and merge provider settings into global OpenCode config
-bpr serve install
-bpr serve autostart   # Optional: login autostart (Windows task / macOS LaunchAgent)
-bpr serve doctor      # Read-only health check for daemon, config alignment, autostart, and slots
+bpr init
 ```
 
-Other OpenAI-compatible clients (including Pi) can connect to `http://127.0.0.1:17878/v1`. Run `bpr serve print-config pi` or `bpr serve print-config openai` for secret-free configuration snippets; the local Bearer key lives in `runtime/service-key.json` inside the app data directory.
+The wizard detects installed clients, runs browser OAuth for your own account (skipped if already authorized), starts the persistent daemon, writes OpenCode / Pi configuration (with a one-time backup), optionally registers login autostart, and runs `bpr serve doctor`. For non-interactive scripts, pass `--site cn --client all --autostart --yes`.
+
+Then open OpenCode (or `/model` in Pi) and pick a `bitpirate-relay/*` model.
+
+## Commands
 
 | Command | Description |
 |---|---|
-| `bpr [opencode args...]` | Launch OpenCode with an ephemeral relay |
+| `bpr init [options]` | One-step setup: OAuth login, daemon, client config, and doctor |
+| `bpr [opencode args...]` | Launch OpenCode with an ephemeral relay (fails fast if unauthenticated) |
 | `bpr auth login\|refresh\|status\|logout [cn\|intl] [--account <name>]` | Manage default or named account slots |
-| `bpr serve install\|start\|stop\|restart\|status\|autostart\|off\|doctor\|print-config` | Manage daemon, login autostart, and client snippets |
+| `bpr serve install [--client opencode\|pi\|all\|none]` | Start/restart daemon and merge OpenCode or Pi config (default: `opencode`) |
+| `bpr serve autostart` / `bpr serve off` | Register or remove login autostart (Windows task / macOS LaunchAgent) |
+| `bpr serve uninstall [--client opencode\|pi\|all]` | Stop daemon, remove autostart, and drop `bitpirate-relay` from client configs |
+| `bpr serve doctor` / `bpr serve print-config <pi\|openai>` | Read-only diagnostics / secret-free client config snippets |
 | `bpr usage` | Summarize lifetime tokens, prefix cache hits, and credits |
 | `bpr models [--raw]` / `bpr config [--dir <path>]` | Inspect routes (`--raw` omits provider prefix) and config |
 
 ## Key Features
 
-- **Zero runtime dependencies & strict boundaries**: Pure Node.js listening on `127.0.0.1` only. Credentials stay encrypted in Windows DPAPI or macOS Keychain with cross-process refresh locking; logs are allowlist-redacted locally and never uploaded.
+- **Zero runtime dependencies & strict boundaries**: Pure Node.js listening on `127.0.0.1` only. Credentials stay encrypted in Windows DPAPI (PowerShell 5.1/7 compatible) or macOS Keychain with cross-process refresh locking; logs are allowlist-redacted locally and never uploaded.
 - **Prefix caching normalization & lifetime ledger**: Tools are deterministically sorted and empty assistant content blocks normalized before hashing and sending, avoiding accidental cache misses. A non-rotating `usage.jsonl` ledger tracks hit ratios and credits.
 - **Streaming resilience & strict SSE checks**: Handles streaming and non-streaming chat, non-empty tool-call first-frame alignment, reasoning-effort validation, and bounded PNG/JPEG/WebP image input. Cancels upstream on client disconnect, retries transient pre-content failures with short backoff, and surfaces `429 Retry-After`.
 - **Unified Windows & macOS UX**: Single `bpr` entry point injects domestic `NO_PROXY` rules automatically, supports login autostart (windowless Windows task / macOS LaunchAgent), and runs background OAuth pre-refresh.

@@ -215,12 +215,15 @@ export async function launchOpenCode(args: string[], env: NodeJS.ProcessEnv = pr
     return 0;
   }
 
+  const skipAuthCheck = args.includes("--no-auth-check");
+  const forwardArgs = skipAuthCheck ? args.filter(arg => arg !== "--no-auth-check") : args;
+
   const executable = resolveOpenCodeExecutable(env);
-  const directory = resolveLaunchDirectory(args);
+  const directory = resolveLaunchDirectory(forwardArgs);
   const shadowed = describeShadowedRelayTransport(directory, providerId);
   if (shadowed) console.error(shadowed);
   const preferences = await readOpenCodePreferences(executable, env, directory, providerId);
-  const cliModel = ["auth", "providers"].includes(args[0] ?? "") ? undefined : launchOption(args, ["--model", "-m"]);
+  const cliModel = ["auth", "providers"].includes(forwardArgs[0] ?? "") ? undefined : launchOption(forwardArgs, ["--model", "-m"]);
 
   const inlinePrefs = extractOpenCodePreferences(parseInlineConfig(env.OPENCODE_CONFIG_CONTENT), providerId);
   const enabledIds = new Set(filterOpenCodeModels(descriptors.map(d => d.id), preferences, inlinePrefs, providerId));
@@ -229,19 +232,23 @@ export async function launchOpenCode(args: string[], env: NodeJS.ProcessEnv = pr
     ...slot,
     models: slot.models.filter(model => enabledIds.has(`${slot.id}/${model}`)),
   }));
+  const chinaApiKey = env.WORKBUDDY_API_KEY?.trim();
   const runtime = createWorkBuddyRuntime(
     filteredAccounts,
     catalog,
-    env.WORKBUDDY_API_KEY?.trim() ? { chinaApiKey: env.WORKBUDDY_API_KEY.trim() } : {},
+    chinaApiKey ? { chinaApiKey } : {},
   );
 
-  // Best-effort local inspection to prefer an already-authorized slot when no explicit defaultModel is set.
+  // Best-effort local inspection to prefer an already-authorized slot and fail fast if none exist.
   const authorizedSlots = new Set<string>();
-  if (!userConfig.defaultModel) {
-    for (const entry of runtime.providers) {
-      const snapshot = await entry.provider.inspect();
-      if (snapshot.state === "authorized" || snapshot.state === "expiring") authorizedSlots.add(entry.slotId);
-    }
+  for (const entry of runtime.providers) {
+    const snapshot = await entry.provider.inspect();
+    if (snapshot.state === "authorized" || snapshot.state === "expiring") authorizedSlots.add(entry.slotId);
+  }
+  const isConfigOnly = forwardArgs[0] === "config";
+  if (!isConfigOnly && !skipAuthCheck && !chinaApiKey && runtime.providers.length > 0 && authorizedSlots.size === 0) {
+    console.error('No authorized WorkBuddy account found. Run "bpr init" (or "bpr auth login cn") first, or pass --no-auth-check to skip.');
+    return 1;
   }
   const preferredModel = resolveDefaultRouteId(enabledDescriptors, userConfig, authorizedSlots);
   const inlineConfig = (port: number) => buildOpenCodeInlineConfig({
@@ -257,7 +264,7 @@ export async function launchOpenCode(args: string[], env: NodeJS.ProcessEnv = pr
   });
 
   const preview = inlineConfig(0);
-  if (args[0] === "config") {
+  if (isConfigOnly) {
     console.log(JSON.stringify(describeOpenCodeConfig(preview, providerId), null, 2));
     return 0;
   }
@@ -286,7 +293,7 @@ export async function launchOpenCode(args: string[], env: NodeJS.ProcessEnv = pr
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigterm);
   try {
-    child = spawn(executable, withStandalone(args), {
+    child = spawn(executable, withStandalone(forwardArgs), {
       env: {
         ...env,
         BPR_API_KEY: relayKey,
@@ -328,6 +335,25 @@ export function resolveOpenCodeExecutable(
     join(env.HOME ?? homedir(), ".opencode", "bin", "opencode"),
   ];
   return candidates.find(existsSync) ?? "opencode";
+}
+
+export function detectAvailableClients(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): { opencode: boolean; pi: boolean } {
+  let opencode = false;
+  try {
+    const resolved = resolveOpenCodeExecutable(env, platform);
+    opencode = existsSync(resolved);
+  } catch {
+    opencode = false;
+  }
+  const pathEntries = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
+  const piBinNames = platform === "win32" ? ["pi.cmd", "pi.exe", "pi"] : ["pi"];
+  const piOnPath = pathEntries.some(entry => piBinNames.some(name => existsSync(join(entry, name))));
+  const piDirExists = existsSync(env.PI_CODING_AGENT_DIR?.trim() || join(home, ".pi"));
+  return { opencode, pi: piOnPath || piDirExists };
 }
 
 export function stripJsonc(text: string): string {

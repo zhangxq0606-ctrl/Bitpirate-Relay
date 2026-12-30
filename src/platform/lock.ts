@@ -4,6 +4,7 @@ import { mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RelayError } from "../core/errors.js";
 import { resolveAppPaths } from "./paths.js";
+import { resolveWindowsPowerShell } from "./windows-shell.js";
 
 export type LockNamespace = "refresh" | "build";
 
@@ -28,7 +29,7 @@ const DEFAULT_HEARTBEAT_MS = 2_000;
 const WINDOWS_MUTEX_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $timeoutMs = [int]$env:BPR_LOCK_TIMEOUT_MS
-$mutex = [System.Threading.Mutex]::new($false, $env:BPR_LOCK_MUTEX_NAME)
+$mutex = New-Object System.Threading.Mutex($false, $env:BPR_LOCK_MUTEX_NAME)
 $held = $false
 try {
   try { $held = $mutex.WaitOne($timeoutMs) }
@@ -66,7 +67,7 @@ function withWindowsMutex<T>(
   const name = namespace === "build" ? `Local\\BitpirateRelay.Build.${identity}` : `Local\\BitpirateRelay.Refresh.${identity}`;
   return new Promise((resolve, reject) => {
     const child = spawn(
-      "pwsh.exe",
+      resolveWindowsPowerShell(),
       ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(WINDOWS_MUTEX_SCRIPT, "utf16le").toString("base64")],
       {
         env: {
@@ -106,7 +107,7 @@ function withWindowsMutex<T>(
     });
     child.once("error", () => {
       clearTimeout(timer);
-      reject(lockError(namespace, "PowerShell 7 is required for Windows cross-process locking"));
+      reject(lockError(namespace, "PowerShell is required for Windows cross-process locking"));
     });
     child.once("close", () => {
       clearTimeout(timer);

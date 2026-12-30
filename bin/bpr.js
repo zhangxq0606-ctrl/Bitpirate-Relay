@@ -34,12 +34,13 @@ function isOfflineCommand(args) {
   if (first === "usage" || first === "models") return true;
   if (first === "auth" && args[1] === "status") return true;
   if (first === "serve" && args[1] === "print-config") return true;
+  if (first === "init" && (args.includes("--help") || args.includes("-h"))) return true;
   return false;
 }
 
 const major = Number(process.versions.node.split(".")[0]);
 if (!Number.isInteger(major) || major < 24) {
-  console.error(`bpr requires Node.js 24 or newer (detected ${process.versions.node}).`);
+  console.error(`bpr requires Node.js 24 or newer (detected ${process.versions.node}). Install Node.js 24+ from https://nodejs.org or run "nvm install 24".`);
   process.exit(1);
 }
 

@@ -27,7 +27,13 @@ import {
 } from "../platform/autostart.js";
 import { ensureSecureDir, resolveAppPaths, writeSecureFile } from "../platform/paths.js";
 import { buildAuthStatusEntries } from "./auth-cli.js";
-import { buildOpenAIClientSummary, buildPiModelsConfig } from "./client-config.js";
+import {
+  buildOpenAIClientSummary,
+  buildPiModelsConfig,
+  mergePiModelsConfig,
+  removeProviderFromOpenCodeConfig,
+  removeProviderFromPiModelsConfig,
+} from "./client-config.js";
 import { collectAuthStatus } from "./oauth-status.js";
 import { buildOpenCodeInlineConfig, buildRouteDescriptors, resolveDefaultRouteId, stripJsonc } from "./opencode-launch.js";
 
@@ -446,7 +452,120 @@ export function inspectGlobalRelayConfig(
   };
 }
 
-async function doctor(): Promise<void> {
+export type ServiceClientTarget = "opencode" | "pi" | "all" | "none";
+
+function parseClientTarget(args: readonly string[], fallback: ServiceClientTarget): ServiceClientTarget {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    let value: string | undefined;
+    if (arg === "--client") {
+      value = args[++i];
+    } else if (arg.startsWith("--client=")) {
+      value = arg.slice("--client=".length);
+    } else {
+      throw new Error(`Unexpected option: ${arg}`);
+    }
+    if (value !== "opencode" && value !== "pi" && value !== "all" && value !== "none") {
+      throw new Error(`Invalid --client value "${value ?? ""}". Expected opencode, pi, all, or none.`);
+    }
+    return value;
+  }
+  return fallback;
+}
+
+async function writePiConfig(stable: StableState): Promise<string> {
+  const paths = resolveAppPaths();
+  const userConfig = await loadUserConfig(paths);
+  const providerId = resolveProviderId(userConfig, process.env);
+  const { accounts, catalog } = resolveConfiguredAccounts(userConfig, process.env);
+  const descriptors = buildRouteDescriptors(accounts, catalog);
+  const existing = await readFile(paths.piModelsPath, "utf8").catch(() => "");
+  const merged = mergePiModelsConfig(existing, {
+    baseUrl: `http://${LOOPBACK}:${stable.port}/v1`,
+    providerId,
+    descriptors,
+    contextBudget: resolveContextBudget(userConfig),
+    outputBudget: resolveOutputBudget(userConfig),
+    apiKey: stable.apiKey,
+  });
+  const backup = `${paths.piModelsPath}.bpr-serve.bak`;
+  const hasBackup = await access(backup).then(() => true).catch(() => false);
+  if (!hasBackup && existing) {
+    await writeSecureFile(backup, existing);
+  }
+  await writeSecureFile(paths.piModelsPath, merged);
+  return `Updated ${paths.piModelsPath} (provider "${providerId}"${!hasBackup && existing ? `, backup saved to ${backup}` : ""})`;
+}
+
+export async function installService(options: { client?: ServiceClientTarget } = {}): Promise<void> {
+  const client = options.client ?? "opencode";
+  const stable = await stableState();
+  if (await probe()) await stop();
+  const live = await start();
+  console.log(`bpr serve: running (port ${live.port}, pid ${live.pid})`);
+  if (client === "opencode" || client === "all") {
+    console.log(await writeGlobalConfig(stable));
+  }
+  if (client === "pi" || client === "all") {
+    console.log(await writePiConfig(stable));
+  }
+  if (client === "none") {
+    console.log(`Daemon ready at http://${LOOPBACK}:${stable.port}/v1 (key file: ${resolveAppPaths().stableStatePath})`);
+  }
+}
+
+export async function installServiceAutostart(): Promise<void> {
+  console.log(await installAutostart(serviceScriptPath, {
+    stopDetached: async () => {
+      if (await probe()) await stop();
+    },
+  }));
+  if (process.platform === "darwin") {
+    const live = await waitForProbe(10_000);
+    if (live) console.log(`bpr serve: running via LaunchAgent (port ${live.port}, pid ${live.pid})`);
+  }
+}
+
+export async function uninstallService(options: { client?: Exclude<ServiceClientTarget, "none"> } = {}): Promise<void> {
+  const client = options.client ?? "all";
+  const paths = resolveAppPaths();
+  const userConfig = await loadUserConfig(paths);
+  const providerId = resolveProviderId(userConfig, process.env);
+
+  await stop();
+  console.log((await uninstallAutostart()).join("; "));
+
+  if (client === "opencode" || client === "all") {
+    const target = await globalConfigTarget();
+    if (target.content.trim()) {
+      const updated = removeProviderFromOpenCodeConfig(target.content, providerId);
+      if (updated.changed) {
+        await writeSecureFile(target.path, updated.content);
+        console.log(`Removed provider "${providerId}" from ${target.path}`);
+      } else {
+        console.log(`Provider "${providerId}" not present in ${target.path}`);
+      }
+    }
+  }
+
+  if (client === "pi" || client === "all") {
+    const existing = await readFile(paths.piModelsPath, "utf8").catch(() => undefined);
+    if (existing !== undefined && existing.trim()) {
+      const updated = removeProviderFromPiModelsConfig(existing, providerId);
+      if (updated.changed) {
+        await writeSecureFile(paths.piModelsPath, updated.content);
+        console.log(`Removed provider "${providerId}" from ${paths.piModelsPath}`);
+      } else {
+        console.log(`Provider "${providerId}" not present in ${paths.piModelsPath}`);
+      }
+    }
+  }
+
+  console.log("Note: OAuth credentials and usage.jsonl were kept. Run `bpr auth logout` to remove stored credentials.");
+}
+
+export async function runDoctor(options: { expectOpenCodeConfig?: boolean } = {}): Promise<boolean> {
+  const expectOpenCodeConfig = options.expectOpenCodeConfig ?? true;
   const paths = resolveAppPaths();
   const userConfig = await loadUserConfig(paths);
   const providerId = resolveProviderId(userConfig, process.env);
@@ -492,8 +611,10 @@ async function doctor(): Promise<void> {
   const defaultSlotHealthy = defaultSlot
     ? authLines.some(line => line.siteId === defaultSlot && (line.state === "authorized" || line.state === "expiring"))
     : anyUsable;
-  const healthy = Boolean(live && configSummary?.validJson && configSummary.portMatches && configSummary.apiKeyMatches && defaultSlotHealthy);
+  const configHealthy = !expectOpenCodeConfig || Boolean(configSummary?.validJson && configSummary.portMatches && configSummary.apiKeyMatches);
+  const healthy = Boolean(live && configHealthy && defaultSlotHealthy);
   if (!healthy) process.exitCode = 1;
+  return healthy;
 }
 
 async function printClientConfig(target: string | undefined): Promise<void> {
@@ -532,14 +653,17 @@ async function printClientConfig(target: string | undefined): Promise<void> {
 }
 
 function usage(): void {
-  console.log(`Usage: bpr serve <install|start|stop|restart|status|autostart|off|doctor|print-config>
-  install                Start/restart the persistent daemon and merge provider config into global OpenCode config
+  console.log(`Usage: bpr serve <install|start|stop|restart|status|autostart|off|uninstall|doctor|print-config>
+  install [--client <opencode|pi|all|none>]
+                         Start/restart the persistent daemon and merge provider config (default: opencode)
   start                  Start the persistent daemon if not already running
   stop                   Stop the daemon (unloads LaunchAgent first on macOS)
   restart                Stop and restart the daemon
   status                 Show daemon and autostart status
   autostart              Register login autostart (windowless VBS/schtasks on Windows, LaunchAgent on macOS)
-  off                    Stop the daemon and remove autostart (keeps OpenCode global config)
+  off                    Stop the daemon and remove autostart (keeps client configs)
+  uninstall [--client <opencode|pi|all>]
+                         Stop daemon, remove autostart, and remove provider entry from client configs (default: all)
   doctor                 Read-only diagnostics for daemon, config alignment, autostart, and auth slots
   print-config <target>  Print secret-free client config snippet (pi | openai)`);
   process.exitCode = 2;
@@ -561,31 +685,26 @@ export async function runService(args: string[]): Promise<void> {
     return;
   }
   if (command === "status") return await status();
-  if (command === "doctor") return await doctor();
+  if (command === "doctor") { await runDoctor(); return; }
   if (command === "print-config") return await printClientConfig(args[1]);
   if (command === "install") {
-    const stable = await stableState();
-    if (await probe()) await stop();
-    const live = await start();
-    console.log(`bpr serve: running (port ${live.port}, pid ${live.pid})`);
-    console.log(await writeGlobalConfig(stable));
+    const client = parseClientTarget(args.slice(1), "opencode");
+    await installService({ client });
     return;
   }
   if (command === "autostart") {
-    console.log(await installAutostart(serviceScriptPath, {
-      stopDetached: async () => {
-        if (await probe()) await stop();
-      },
-    }));
-    if (process.platform === "darwin") {
-      const live = await waitForProbe(10_000);
-      if (live) console.log(`bpr serve: running via LaunchAgent (port ${live.port}, pid ${live.pid})`);
-    }
+    await installServiceAutostart();
     return;
   }
   if (command === "off") {
     await stop();
     console.log((await uninstallAutostart()).join("; "));
+    return;
+  }
+  if (command === "uninstall") {
+    const client = parseClientTarget(args.slice(1), "all");
+    if (client === "none") throw new Error('Invalid --client value "none" for uninstall. Expected opencode, pi, or all.');
+    await uninstallService({ client });
     return;
   }
   usage();

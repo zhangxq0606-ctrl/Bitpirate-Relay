@@ -41,7 +41,7 @@ All OS-specific logic is isolated under `src/platform/`:
 
 - **Paths (`paths.ts`)**: Windows `%LOCALAPPDATA%\BitpirateRelay`, macOS `~/Library/Application Support/BitpirateRelay`, XDG fallback elsewhere. Override with `BPR_HOME`. POSIX directories are `0700` and sensitive files are `0600`.
 - **Credentials**:
-  - Windows (`windows-dpapi.ts`): Current-user DPAPI encrypted `<slotId>.bin` files written atomically via temp file + move using hidden `pwsh.exe`.
+  - Windows (`windows-dpapi.ts`): Current-user DPAPI encrypted `<slotId>.bin` files written atomically via temp file + replace using hidden PowerShell (`pwsh.exe` if present, falling back to built-in Windows PowerShell 5.1).
   - macOS (`macos-keychain.ts`): Generic password items under service `dev.bitpirate.relay.<slotId>`, stored as base64 JSON over stdin to `/usr/bin/security -i` so secrets never appear in `argv` / `ps`. A non-secret UUID stamp file enables warm cache checks without proving absence externally (`versionTracksMissing = false`).
 - **Cross-process locks (`lock.ts`)**:
   - Windows: OS-managed PowerShell Named Mutex (`Local\BitpirateRelay.<namespace>.<hash>`) automatically released if the helper exits.

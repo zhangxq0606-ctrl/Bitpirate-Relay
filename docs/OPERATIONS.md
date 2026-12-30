@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **OS**: Windows 10/11 (with PowerShell 7 `pwsh.exe`) or macOS 13+.
+- **OS**: Windows 10/11 (built-in Windows PowerShell 5.1 works out of the box; PowerShell 7 `pwsh.exe` is used automatically when present) or macOS 13+.
 - **Runtime**: Node.js `24+`.
 - **Client**: OpenCode `2.x` (optional if you use another OpenAI-compatible HTTP client).
 
@@ -39,19 +39,21 @@ bpr auth logout cn --account work
 ## Persistent Daemon & Autostart
 
 ```bash
-bpr serve install     # Start/restart daemon on 127.0.0.1:17878 and update global OpenCode config
+bpr init              # One-step setup: login, daemon, client config, optional autostart, doctor
+bpr serve install     # Start/restart daemon on 127.0.0.1:17878 and update OpenCode config (--client opencode|pi|all|none)
 bpr serve start       # Start daemon if stopped
 bpr serve restart     # Stop and restart daemon (run after updating code)
 bpr serve stop        # Stop daemon (unloads LaunchAgent first on macOS)
 bpr serve status      # Show daemon and autostart status
 bpr serve autostart   # Register login autostart
-bpr serve off         # Stop daemon and remove autostart (keeps OpenCode config)
+bpr serve off         # Stop daemon and remove autostart (keeps client configs)
+bpr serve uninstall   # Stop daemon, remove autostart, and remove provider entry from client configs
 bpr serve doctor      # Read-only health check
 ```
 
 ### Platform Notes
 
-> **Dotfiles notice**: `bpr serve install` writes the local loopback API key into `~/.config/opencode/opencode.jsonc` (or `.json`) and saves a one-time `.bpr-serve.bak` backup (`0600` on POSIX) so desktop clients can reach the daemon without shell environment variables. Exclude that directory from public dotfiles repositories or cloud sync tools.
+> **Dotfiles notice**: `bpr serve install` writes the local loopback API key into `~/.config/opencode/opencode.jsonc` (or `.json`) and/or `~/.pi/agent/models.json` (plus a one-time `.bpr-serve.bak` backup, `0600` on POSIX) so desktop/CLI clients work without shell environment variables. Exclude those directories from public dotfiles repositories or cloud sync tools.
 
 - **Windows**: `bpr serve autostart` creates `%LOCALAPPDATA%\BitpirateRelay\runtime\start-relay.vbs` and registers the `BitpirateRelay` Task Scheduler entry running via `wscript.exe //B //Nologo` so closing terminal windows never kills the daemon. If you restart the daemon from an IDE/host shell that terminates child process groups on restart, prefer `bpr serve stop` followed by `schtasks.exe /Run /TN BitpirateRelay`.
 - **macOS**: `bpr serve autostart` installs `~/Library/LaunchAgents/dev.bitpirate.relay.plist` (`RunAtLoad` + `KeepAlive`, login-only so the login Keychain is unlocked) and snapshots the current `node` path and proxy variables. Re-run `bpr serve autostart` after upgrading Node or changing proxy URLs.
@@ -62,7 +64,13 @@ OpenCode is the primary end-to-end verified client. Pi and other OpenAI-compatib
 
 ### Pi (`~/.pi/agent/models.json`)
 
-Generate a secret-free snippet referencing `$BPR_API_KEY` and merge it into `~/.pi/agent/models.json`:
+For one-click persistent setup (writes the local loopback key into `~/.pi/agent/models.json` with a one-time `.bpr-serve.bak` backup):
+
+```bash
+bpr serve install --client pi
+```
+
+Or generate a secret-free snippet referencing `$BPR_API_KEY` if you prefer environment variables:
 
 ```bash
 bpr serve start

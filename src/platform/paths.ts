@@ -25,6 +25,7 @@ export interface AppPaths {
   serviceOutLogPath: string;
   serviceErrLogPath: string;
   opencodeConfigDir: string;
+  piModelsPath: string;
 }
 
 export function resolveAppPaths(
@@ -60,6 +61,7 @@ export function resolveAppPaths(
     serviceOutLogPath: join(runtimeDir, "service.out.log"),
     serviceErrLogPath: join(runtimeDir, "service.err.log"),
     opencodeConfigDir: join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode"),
+    piModelsPath: join(env.PI_CODING_AGENT_DIR?.trim() || join(home, ".pi", "agent"), "models.json"),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { RouteDescriptor } from "./opencode-launch.js";
+import { stripJsonc, type RouteDescriptor } from "./opencode-launch.js";
 
 export interface PiModelsConfigOptions {
   baseUrl: string;
@@ -61,4 +61,91 @@ export function buildOpenAIClientSummary(options: OpenAIClientSummaryOptions): R
     authHeader: "Authorization: Bearer <apiKey from apiKeyFile>",
     models: [...options.models],
   };
+}
+
+function parseJsonObject(raw: string, label: string): Record<string, unknown> {
+  if (!raw.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonc(raw));
+  } catch {
+    throw new Error(`${label} must contain valid JSON or JSONC`);
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} must contain a JSON object`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * Merges this Relay's provider entry into `~/.pi/agent/models.json` with a literal
+ * loopback API key so Pi works directly without manually exporting `$BPR_API_KEY`.
+ */
+export function mergePiModelsConfig(
+  existingRaw: string,
+  options: PiModelsConfigOptions & { apiKey: string },
+): string {
+  const existing = parseJsonObject(existingRaw, "Pi models.json");
+  const generated = buildPiModelsConfig(options);
+  const existingProviders = (existing.providers && typeof existing.providers === "object" && !Array.isArray(existing.providers))
+    ? existing.providers as Record<string, unknown>
+    : {};
+  const generatedProviders = generated.providers as Record<string, Record<string, unknown>>;
+  const providerEntry = {
+    ...generatedProviders[options.providerId],
+    apiKey: options.apiKey,
+  };
+  const merged: Record<string, unknown> = {
+    $schema: typeof existing.$schema === "string" ? existing.$schema : generated.$schema,
+    ...existing,
+    providers: {
+      ...existingProviders,
+      [options.providerId]: providerEntry,
+    },
+  };
+  return `${JSON.stringify(merged, null, 2)}\n`;
+}
+
+export function removeProviderFromPiModelsConfig(
+  existingRaw: string,
+  providerId: string,
+): { changed: boolean; content: string } {
+  const parsed = parseJsonObject(existingRaw, "Pi models.json");
+  const providers = parsed.providers;
+  if (!providers || typeof providers !== "object" || Array.isArray(providers)) {
+    return { changed: false, content: existingRaw };
+  }
+  const map = providers as Record<string, unknown>;
+  if (!(providerId in map)) return { changed: false, content: existingRaw };
+  const nextProviders = { ...map };
+  delete nextProviders[providerId];
+  const next: Record<string, unknown> = { ...parsed, providers: nextProviders };
+  return { changed: true, content: `${JSON.stringify(next, null, 2)}\n` };
+}
+
+export function removeProviderFromOpenCodeConfig(
+  existingRaw: string,
+  providerId: string,
+): { changed: boolean; content: string } {
+  const parsed = parseJsonObject(existingRaw, "OpenCode config");
+  let changed = false;
+  const next: Record<string, unknown> = { ...parsed };
+
+  for (const section of ["provider", "providers"] as const) {
+    const map = next[section];
+    if (map && typeof map === "object" && !Array.isArray(map) && providerId in (map as Record<string, unknown>)) {
+      const updated = { ...(map as Record<string, unknown>) };
+      delete updated[providerId];
+      next[section] = updated;
+      changed = true;
+    }
+  }
+
+  const prefix = `${providerId}/`;
+  if (typeof next.model === "string" && next.model.startsWith(prefix)) {
+    delete next.model;
+    changed = true;
+  }
+
+  return changed ? { changed: true, content: `${JSON.stringify(next, null, 2)}\n` } : { changed: false, content: existingRaw };
 }

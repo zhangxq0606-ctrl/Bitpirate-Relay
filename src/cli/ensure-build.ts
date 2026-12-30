@@ -123,7 +123,7 @@ async function compileRuntime(root: string, signal: AbortSignal): Promise<string
 
 const WINDOWS_LOCK_SCRIPT = `
 $ErrorActionPreference = 'Stop'
-$mutex = [System.Threading.Mutex]::new($false, $env:BPR_BUILD_MUTEX)
+$mutex = New-Object System.Threading.Mutex($false, $env:BPR_BUILD_MUTEX)
 $held = $false
 try {
   try { $held = $mutex.WaitOne(120000) }
@@ -138,6 +138,19 @@ try {
 }
 `;
 
+function resolveWindowsPowerShell(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.BPR_POWERSHELL_EXE?.trim();
+  if (override) return override;
+  const pathEntries = (env.PATH ?? env.Path ?? "").split(nodePath.delimiter).filter(Boolean);
+  for (const entry of pathEntries) {
+    const candidate = join(entry, "pwsh.exe");
+    if (nodeFs.existsSync(candidate)) return candidate;
+  }
+  const systemRoot = env.SystemRoot || env.WINDIR || "C:\\Windows";
+  const ps51 = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return nodeFs.existsSync(ps51) ? ps51 : "powershell.exe";
+}
+
 function withBuildLock<T>(root: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
   if (process.platform === "win32") return withWindowsBuildLock(root, operation);
   return withPosixBuildLock(root, operation);
@@ -147,7 +160,7 @@ function withWindowsBuildLock<T>(root: string, operation: (signal: AbortSignal) 
   const identity = createHash("sha256").update(root.toLowerCase()).digest("hex");
   return new Promise((resolveResult, reject) => {
     const child = spawn(
-      "pwsh.exe",
+      resolveWindowsPowerShell(),
       ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(WINDOWS_LOCK_SCRIPT, "utf16le").toString("base64")],
       {
         env: { ...process.env, BPR_BUILD_MUTEX: `Local\\BitpirateRelay.Build.${identity}` },
@@ -173,7 +186,7 @@ function withWindowsBuildLock<T>(root: string, operation: (signal: AbortSignal) 
         finally { completed = true; child.stdin.end(); }
       })();
     });
-    child.once("error", () => { clearTimeout(timer); reject(new Error("PowerShell 7 is required to coordinate runtime builds on Windows")); });
+    child.once("error", () => { clearTimeout(timer); reject(new Error("PowerShell is required to coordinate runtime builds on Windows")); });
     child.once("close", () => {
       clearTimeout(timer);
       if (!acquired) reject(new Error("Unable to acquire the runtime build lock"));
