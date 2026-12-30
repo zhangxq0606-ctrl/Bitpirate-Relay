@@ -51,6 +51,8 @@ bpr serve doctor      # Read-only health check
 
 ### Platform Notes
 
+> **Dotfiles notice**: `bpr serve install` writes the local loopback API key into `~/.config/opencode/opencode.jsonc` (or `.json`) and saves a one-time `.bpr-serve.bak` backup (`0600` on POSIX) so desktop clients can reach the daemon without shell environment variables. Exclude that directory from public dotfiles repositories or cloud sync tools.
+
 - **Windows**: `bpr serve autostart` creates `%LOCALAPPDATA%\BitpirateRelay\runtime\start-relay.vbs` and registers the `BitpirateRelay` Task Scheduler entry running via `wscript.exe //B //Nologo` so closing terminal windows never kills the daemon. If you restart the daemon from an IDE/host shell that terminates child process groups on restart, prefer `bpr serve stop` followed by `schtasks.exe /Run /TN BitpirateRelay`.
 - **macOS**: `bpr serve autostart` installs `~/Library/LaunchAgents/dev.bitpirate.relay.plist` (`RunAtLoad` + `KeepAlive`, login-only so the login Keychain is unlocked) and snapshots the current `node` path and proxy variables. Re-run `bpr serve autostart` after upgrading Node or changing proxy URLs.
 

@@ -26,7 +26,7 @@ npm run build:runtime
 npm link
 ```
 
-安装后即可在任意目录运行 `bpr`（或 `bitpirate-relay`）。默认 Provider ID 为 `bitpirate-relay`，默认守护端口为 `17878`，与原有自用配置互不冲突。
+安装后即可在任意目录运行 `bpr`（或 `bitpirate-relay`）。默认 Provider ID 为 `bitpirate-relay`，默认守护端口为 `17878`，与现有本地配置互不冲突。
 
 ### 2. 登录授权并启动
 

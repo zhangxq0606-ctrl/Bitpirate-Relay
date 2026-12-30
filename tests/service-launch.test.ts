@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectGlobalRelayConfig } from "../src/cli/service-launch.js";
+import { inspectGlobalRelayConfig, isDaemonPidVerified } from "../src/cli/service-launch.js";
 
 test("inspectGlobalRelayConfig checks alignment for custom provider IDs and JSONC comments", () => {
   const aligned = inspectGlobalRelayConfig(`{
@@ -29,4 +29,16 @@ test("inspectGlobalRelayConfig checks alignment for custom provider IDs and JSON
   assert.equal(stale.portMatches, false);
   assert.equal(stale.apiKeyMatches, false);
   assert.equal(inspectGlobalRelayConfig("", 17878, "x").validJson, false);
+});
+
+test("isDaemonPidVerified accepts only matching /v1/status PID responses", async () => {
+  const okFetch: typeof fetch = async () => new Response(JSON.stringify({ status: "ok", pid: 4321 }), { status: 200 });
+  const wrongPidFetch: typeof fetch = async () => new Response(JSON.stringify({ status: "ok", pid: 9999 }), { status: 200 });
+  const unauthorizedFetch: typeof fetch = async () => new Response("nope", { status: 401 });
+  const failingFetch: typeof fetch = async () => { throw new Error("ECONNREFUSED"); };
+
+  assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", okFetch), true);
+  assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", wrongPidFetch), false);
+  assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", unauthorizedFetch), false);
+  assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", failingFetch), false);
 });

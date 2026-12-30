@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { createRelayServer } from "../src/api/server.js";
@@ -92,6 +93,21 @@ test("Relay server enforces auth, injects route defaultReasoningEffort, and expo
       body: JSON.stringify({ model: "workbuddy-cn/minimax-m4", messages: [{ role: "user", content: "hi" }] }),
     });
     assert.equal(chatQuery.status, 200);
+
+    // Reject non-loopback Host headers (DNS-rebinding protection).
+    const port = new URL(url).port;
+    const statusForHost = (hostHeader: string) => new Promise<number>((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path: "/health", headers: { host: hostHeader } }, res => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(await statusForHost(`127.0.0.1:${port}`), 200);
+    assert.equal(await statusForHost(`localhost:${port}`), 200);
+    assert.equal(await statusForHost(`[::1]:${port}`), 200);
+    assert.equal(await statusForHost(`evil.example:${port}`), 403);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }

@@ -297,6 +297,25 @@ async function start(): Promise<LiveState> {
   });
 }
 
+export async function isDaemonPidVerified(
+  port: number,
+  expectedPid: number,
+  apiKey: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const response = await fetchFn(`http://${LOOPBACK}:${port}/v1/status`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) return false;
+    const payload = await response.json() as { pid?: unknown };
+    return payload.pid === expectedPid;
+  } catch {
+    return false;
+  }
+}
+
 async function stop(): Promise<void> {
   const paths = resolveAppPaths();
   // Unload macOS LaunchAgent before killing so KeepAlive does not respawn the daemon.
@@ -311,6 +330,14 @@ async function stop(): Promise<void> {
   } catch {
     await rm(paths.liveStatePath, { force: true });
     console.log("bpr serve: removed stale daemon state (process already exited)");
+    return;
+  }
+  const stable = await readJson(paths.stableStatePath).catch(() => undefined) as Partial<StableState> | undefined;
+  const verified = typeof stable?.apiKey === "string"
+    && await isDaemonPidVerified(stored.port, stored.pid, stable.apiKey);
+  if (!verified) {
+    await rm(paths.liveStatePath, { force: true }).catch(() => undefined);
+    console.log("bpr serve: removed stale daemon state (stored PID does not match a running Bitpirate Relay daemon)");
     return;
   }
   process.kill(stored.pid, "SIGTERM");

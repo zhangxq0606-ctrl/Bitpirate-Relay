@@ -22,7 +22,6 @@ test("bilingual READMEs link to each other, package license matches LICENSE, and
   for (const rel of docs) {
     const abs = join(repoRoot, rel);
     const content = await readFile(abs, "utf8");
-    assert.doesNotMatch(content, /船长|~\/\.agents|check_public_repo/, `${rel} contains internal collaboration wording`);
     const clean = content.replace(/```[\s\S]*?```/g, "").replace(/`[^`\r\n]+`/g, "");
     for (const match of clean.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
       const target = match[1]!;

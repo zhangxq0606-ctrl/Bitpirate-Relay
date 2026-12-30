@@ -48,6 +48,13 @@ async function route(
   dependencies: RelayDependencies,
   controllers: Set<AbortController>,
 ): Promise<void> {
+  if (!isAllowedLoopbackHost(request.headers.host)) {
+    writeJson(response, 403, {
+      error: { code: "INVALID_REQUEST", message: "Forbidden Host header" },
+    });
+    return;
+  }
+
   const pathname = normalizePathname(request.url);
   if (request.method === "GET" && pathname === "/health") {
     writeJson(response, 200, { status: "ok" });
@@ -326,4 +333,11 @@ function writeJson(response: ServerResponse, status: number, body: unknown): voi
 function normalizePathname(rawUrl: string | undefined): string {
   const pathname = new URL(rawUrl ?? "/", "http://127.0.0.1").pathname;
   return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+}
+
+const LOOPBACK_HOST_PATTERN = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
+
+function isAllowedLoopbackHost(host: string | undefined): boolean {
+  if (host === undefined) return true;
+  return LOOPBACK_HOST_PATTERN.test(host.trim());
 }
