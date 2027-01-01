@@ -26,6 +26,7 @@ import {
   uninstallAutostart,
 } from "../platform/autostart.js";
 import { ensureSecureDir, resolveAppPaths, writeSecureFile } from "../platform/paths.js";
+import { mergeDomesticNoProxy } from "../platform/proxy.js";
 import { buildAuthStatusEntries } from "./auth-cli.js";
 import {
   buildOpenAIClientSummary,
@@ -264,6 +265,15 @@ async function childMain(): Promise<void> {
   });
 }
 
+/**
+ * Returns a copy of `env` with loopback and domestic WorkBuddy endpoints merged
+ * into NO_PROXY so detached daemons launched via Windows VBS autostart bypass
+ * ambient proxies consistently with `bin/bpr.js` and macOS LaunchAgent plists.
+ */
+export function daemonSpawnEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return mergeDomesticNoProxy({ ...env });
+}
+
 async function start(): Promise<LiveState> {
   const existing = await probe();
   if (existing) return existing;
@@ -279,7 +289,7 @@ async function start(): Promise<LiveState> {
   const child = spawn(process.execPath, [...process.execArgv, serviceScriptPath, "--serve"], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
-    env: process.env,
+    env: daemonSpawnEnv(process.env),
     windowsHide: true,
   });
   return await new Promise<LiveState>((resolveState, reject) => {

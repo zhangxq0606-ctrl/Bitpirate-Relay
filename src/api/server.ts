@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { isAuthorized } from "../auth/local.js";
 import type { ModelRoute } from "../core/backend.js";
 import { RelayError } from "../core/errors.js";
-import type { CanonicalEvent } from "../core/types.js";
-import { prefixFingerprint, rawPrefixFingerprint, rawToolFingerprint, writeChatRequestLog, type LedgerSink, type LogSink } from "../observability/logger.js";
+import type { CanonicalEvent, CanonicalFinishReason } from "../core/types.js";
+import { prefixDigests, writeChatRequestLog, type LedgerSink, type LogSink } from "../observability/logger.js";
 import { parseOpenAIChatRequest } from "../protocol/openai-chat.js";
 import { aggregateOpenAIResponse, OpenAIStreamEncoder } from "../protocol/openai-response.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../adapters/workbuddy/request.js";
@@ -121,6 +121,7 @@ async function route(
     let firstEventMs: number | undefined;
     let firstTextMs: number | undefined;
     let refreshWaitMs: number | undefined;
+    let finishReason: CanonicalFinishReason | undefined;
     let inputTokens: number | undefined;
     let outputTokens: number | undefined;
     let cachedInputTokens: number | undefined;
@@ -132,10 +133,12 @@ async function route(
       if (charged !== undefined) credit = charged;
     };
     const systemPrompt = dependencies.defaultSystemPrompt ?? DEFAULT_SYSTEM_PROMPT;
-    const fingerprint = prefixFingerprint(body.messages, body.tools, systemPrompt);
-    const rawFingerprint = rawPrefixFingerprint(body.messages, body.tools, systemPrompt);
-    const toolFingerprint = rawToolFingerprint(body.tools);
-    const logRequest = (status: "ok" | "error" | "aborted", errorCode?: string, retryAfterMs?: number) => {
+    const {
+      prefixFingerprint: fingerprint,
+      rawPrefixFingerprint: rawFingerprint,
+      rawToolFingerprint: toolFingerprint,
+    } = prefixDigests(body.messages, body.tools, systemPrompt);
+    const logRequest = (status: "ok" | "error" | "aborted", errorCode?: string, retryAfterMs?: number, httpStatus?: number) => {
       const cacheHitRatio = inputTokens && cachedInputTokens !== undefined
         ? Math.round((cachedInputTokens / inputTokens) * 10_000) / 10_000
         : undefined;
@@ -161,9 +164,12 @@ async function route(
           rawPrefixFingerprint: rawFingerprint,
           ...(toolFingerprint === undefined ? {} : { rawToolFingerprint: toolFingerprint }),
           ...(body.tools?.length ? { toolCount: body.tools.length } : {}),
+          ...(body.generation?.reasoningEffort === undefined ? {} : { reasoningEffort: body.generation.reasoningEffort }),
+          ...(finishReason === undefined ? {} : { finishReason }),
           ...(autoRetried ? { autoRetried: true } : {}),
           ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
           ...(coldPrefix ? { coldPrefix: true } : {}),
+          ...(httpStatus === undefined ? {} : { httpStatus }),
           ...(errorCode === undefined ? {} : { errorCode }),
         }, dependencies.logSink);
       }
@@ -205,9 +211,10 @@ async function route(
         ),
         recordUsage,
         event => {
-          if (event.type === "auth_timing") refreshWaitMs = event.refreshWaitMs;
+          if (event.type === "auth_timing") refreshWaitMs = (refreshWaitMs ?? 0) + event.refreshWaitMs;
           else firstEventMs ??= performance.now() - started;
           if (event.type === "text_delta" && event.text.length) firstTextMs ??= performance.now() - started;
+          if (event.type === "message_end") finishReason = event.finishReason;
         },
       );
 
@@ -228,7 +235,13 @@ async function route(
           logRequest("ok");
         } catch (error) {
           const relayError = requestError(error, abortController.signal);
-          logRequest(abortController.signal.aborted && !(abortController.signal.reason instanceof RelayError) ? "aborted" : "error", relayError.code, relayError.retryAfterMs);
+          const aborted = abortController.signal.aborted && !(abortController.signal.reason instanceof RelayError);
+          logRequest(
+            aborted ? "aborted" : "error",
+            aborted ? undefined : relayError.code,
+            aborted ? undefined : relayError.retryAfterMs,
+            aborted ? undefined : relayError.status,
+          );
           if (!response.headersSent) throw relayError;
           if (!response.destroyed && !response.writableEnded) {
             response.write(`data: ${JSON.stringify({ error: errorBody(relayError) })}\n\n`);
@@ -244,7 +257,13 @@ async function route(
         writeJson(response, 200, aggregated);
       } catch (error) {
         const relayError = requestError(error, abortController.signal);
-        logRequest(abortController.signal.aborted && !(abortController.signal.reason instanceof RelayError) ? "aborted" : "error", relayError.code, relayError.retryAfterMs);
+        const aborted = abortController.signal.aborted && !(abortController.signal.reason instanceof RelayError);
+        logRequest(
+          aborted ? "aborted" : "error",
+          aborted ? undefined : relayError.code,
+          aborted ? undefined : relayError.retryAfterMs,
+          aborted ? undefined : relayError.status,
+        );
         throw relayError;
       }
       return;

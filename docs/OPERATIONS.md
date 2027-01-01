@@ -14,7 +14,7 @@ export HTTPS_PROXY=<proxy-url>
 npm ci
 ```
 
-`bpr` automatically merges `localhost`, `127.0.0.1`, `::1`, `copilot.tencent.com`, and `www.codebuddy.cn` into `NO_PROXY` for network commands so loopback and China endpoints bypass ambient proxies while international traffic keeps your shell proxy settings.
+`bpr` (including the detached persistent daemon started via `bpr serve` or Windows login autostart) automatically merges `localhost`, `127.0.0.1`, `::1`, `copilot.tencent.com`, and `www.codebuddy.cn` into `NO_PROXY` for network commands so loopback and China endpoints bypass ambient proxies while international traffic keeps your shell proxy settings.
 
 ## Authentication & Multi-Account Slots
 
@@ -133,7 +133,7 @@ Environment variable overrides are documented in [`.env.example`](../.env.exampl
 
 ## Logs & Usage Ledger
 
-- **Request log** (`logs/relay.log`, rotates at 5 MiB to `relay.log.1`): allowlisted JSONL metadata (timing, token counts, cache hits, credit, prefix fingerprints, error code, `coldPrefix` flag). Never logs message contents, images, or credentials.
+- **Request log** (`logs/relay.log`, rotates at 5 MiB to `relay.log.1`): allowlisted JSONL metadata (timing, token counts, cache hits, credit, prefix fingerprints, `reasoningEffort`, `finishReason`, error code & `httpStatus` on errors, `coldPrefix` flag; client cancellations log `status: "aborted"` without an upstream `errorCode`). Never logs message contents, images, or credentials.
 - **Service log** (`logs/service.log`, rotates at 1 MiB to `service.log.1`): daemon lifecycle and background OAuth pre-refresh events.
 - **Usage ledger** (`usage.jsonl`, append-only, never rotated): summarize anytime with `bpr usage`.
 

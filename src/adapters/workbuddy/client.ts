@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ChatBackend } from "../../core/backend.js";
 import { RelayError } from "../../core/errors.js";
 import type { CanonicalEvent, CanonicalRequest } from "../../core/types.js";
-import type { WorkBuddyCredentialProvider, WorkBuddyOAuthSite } from "./auth.js";
+import type { WorkBuddyCredential, WorkBuddyCredentialProvider, WorkBuddyOAuthSite } from "./auth.js";
 import { oauthChatHeaders } from "./auth.js";
 import { toWorkBuddyRequest } from "./request.js";
 import { parseWorkBuddySse } from "./sse.js";
@@ -35,48 +35,43 @@ export class WorkBuddyClient implements ChatBackend {
 
   async *stream(request: CanonicalRequest, signal: AbortSignal): AsyncGenerator<CanonicalEvent> {
     let refreshWaitMs = 0;
-    let headers: Record<string, string>;
+    let credential: WorkBuddyCredential | undefined;
     if (this.#credentialProvider) {
       try {
-        headers = oauthChatHeaders(
-          await this.#credentialProvider.getCredential(signal, duration => { refreshWaitMs = duration; }),
-          this.#oauthSite,
-        );
-        if (this.#oauthSite?.id === "workbuddy-intl") {
-          // Each request carries complete history as a standalone conversation.
-          headers["x-conversation-id"] = randomUUID();
-          headers["x-conversation-request-id"] = randomUUID();
-          headers["x-conversation-message-id"] = randomUUID();
-        }
+        credential = await this.#credentialProvider.getCredential(signal, duration => { refreshWaitMs = duration; });
       } catch (error) {
         if (refreshWaitMs > 0) yield { type: "auth_timing", refreshWaitMs };
         throw error;
       }
-    } else {
-      headers = {
-        accept: "text/event-stream",
-        authorization: `Bearer ${this.#apiKey}`,
-        "content-type": "application/json",
-        "x-api-key": this.#apiKey,
-      };
     }
     if (refreshWaitMs > 0) yield { type: "auth_timing", refreshWaitMs };
-    let response: Response;
-    try {
-      response = await this.#fetch(this.#endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(toWorkBuddyRequest(request)),
-        signal,
-      });
-    } catch (error) {
-      throw new RelayError({
-        code: "UPSTREAM_UNAVAILABLE",
-        message: signal.aborted ? "WorkBuddy request was aborted" : "WorkBuddy network request failed",
-        status: 502,
-        retryable: !signal.aborted,
-        cause: error,
-      });
+
+    const serializedBody = JSON.stringify(toWorkBuddyRequest(request));
+    let response = await this.#postChat(serializedBody, credential, signal);
+
+    // If upstream rejected a locally-unexpired OAuth access token with HTTP 401
+    // (early server-side revocation), attempt one single-flight refresh and replay
+    // once when the token actually rotates. HTTP 403 is never retried here.
+    if (response.status === 401 && credential && this.#credentialProvider?.refreshRejected && !signal.aborted) {
+      const initialDetail = await readErrorDetail(response);
+      let reactiveRefreshWaitMs = 0;
+      let refreshed: WorkBuddyCredential;
+      try {
+        refreshed = await this.#credentialProvider.refreshRejected(
+          credential,
+          signal,
+          duration => { reactiveRefreshWaitMs = duration; },
+        );
+      } catch (error) {
+        if (reactiveRefreshWaitMs > 0) yield { type: "auth_timing", refreshWaitMs: reactiveRefreshWaitMs };
+        throw error;
+      }
+      if (reactiveRefreshWaitMs > 0) yield { type: "auth_timing", refreshWaitMs: reactiveRefreshWaitMs };
+      if (refreshed.accessToken === credential.accessToken) {
+        throw mapHttpError(401, response.headers.get("retry-after"), initialDetail);
+      }
+      credential = refreshed;
+      response = await this.#postChat(serializedBody, credential, signal);
     }
 
     if (!response.ok) {
@@ -98,6 +93,44 @@ export class WorkBuddyClient implements ChatBackend {
       throw new RelayError({
         code: "UPSTREAM_UNAVAILABLE",
         message: signal.aborted ? "WorkBuddy stream was aborted" : "WorkBuddy stream was interrupted",
+        status: 502,
+        retryable: !signal.aborted,
+        cause: error,
+      });
+    }
+  }
+
+  #buildHeaders(credential: WorkBuddyCredential | undefined): Record<string, string> {
+    if (!credential) {
+      return {
+        accept: "text/event-stream",
+        authorization: `Bearer ${this.#apiKey}`,
+        "content-type": "application/json",
+        "x-api-key": this.#apiKey,
+      };
+    }
+    const headers = oauthChatHeaders(credential, this.#oauthSite);
+    if (this.#oauthSite?.id === "workbuddy-intl") {
+      // Each request carries complete history as a standalone conversation.
+      headers["x-conversation-id"] = randomUUID();
+      headers["x-conversation-request-id"] = randomUUID();
+      headers["x-conversation-message-id"] = randomUUID();
+    }
+    return headers;
+  }
+
+  async #postChat(body: string, credential: WorkBuddyCredential | undefined, signal: AbortSignal): Promise<Response> {
+    try {
+      return await this.#fetch(this.#endpoint, {
+        method: "POST",
+        headers: this.#buildHeaders(credential),
+        body,
+        signal,
+      });
+    } catch (error) {
+      throw new RelayError({
+        code: "UPSTREAM_UNAVAILABLE",
+        message: signal.aborted ? "WorkBuddy request was aborted" : "WorkBuddy network request failed",
         status: 502,
         retryable: !signal.aborted,
         cause: error,

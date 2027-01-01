@@ -104,3 +104,33 @@ test("RefreshingOAuthProvider caches warm reads, single-flights refreshes, and r
   assert.equal(snap.state, "authorized");
   assert.equal(keychainLike.loads, 1);
 });
+
+test("RefreshingOAuthProvider.refreshRejected rotates a locally-unexpired token once and coalesces concurrent callers", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const rejected: WorkBuddyCredential = { accessToken: "early-revoked", refreshToken: "rt1", expiresAt: now + 7200 };
+  const store = new MemoryStore(rejected);
+  let refreshCalls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const provider = new RefreshingOAuthProvider({
+    store,
+    fetch: async () => {
+      refreshCalls += 1;
+      await gate;
+      return new Response(JSON.stringify({ code: 0, data: { accessToken: "rotated", refreshToken: "rt2", expiresIn: 7200 } }));
+    },
+  });
+
+  const signal = new AbortController().signal;
+  const first = provider.refreshRejected(rejected, signal);
+  const second = provider.refreshRejected(rejected, signal);
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.accessToken, "rotated");
+  assert.equal(b.accessToken, "rotated");
+  assert.equal(refreshCalls, 1);
+
+  const late = await provider.refreshRejected(rejected, signal);
+  assert.equal(late.accessToken, "rotated");
+  assert.equal(refreshCalls, 1);
+});

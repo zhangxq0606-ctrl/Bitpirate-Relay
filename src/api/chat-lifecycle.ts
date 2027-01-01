@@ -3,7 +3,7 @@ import { RelayError } from "../core/errors.js";
 import type { CanonicalEvent } from "../core/types.js";
 
 export interface ChatTimeouts { firstEventMs: number; idleMs: number; totalMs: number }
-export const DEFAULT_CHAT_TIMEOUTS: ChatTimeouts = { firstEventMs: 60_000, idleMs: 120_000, totalMs: 30 * 60_000 };
+export const DEFAULT_CHAT_TIMEOUTS: ChatTimeouts = { firstEventMs: 30_000, idleMs: 120_000, totalMs: 30 * 60_000 };
 export const DEFAULT_STREAM_RETRY_DELAYS_MS: readonly number[] = [400, 1200];
 
 export function resolveChatTimeouts(env: NodeJS.ProcessEnv = process.env): Partial<ChatTimeouts> {
@@ -37,10 +37,10 @@ function parsePositiveTimeout(raw: string | undefined, name: string): number | u
 
 /**
  * Upstream failure codes that justify an automatic replay before answer content
- * reaches the client. RATE_LIMITED must honor Retry-After, and auth/quota errors
- * never recover by resending the same request.
+ * reaches the client. RATE_LIMITED must honor Retry-After, auth/quota errors
+ * never recover by resending the same request, and non-retryable 4xx errors
+ * mapped to UPSTREAM_UNAVAILABLE must fail immediately instead of wasting backoff.
  */
-const STREAM_RETRY_CODES = new Set(["UPSTREAM_UNAVAILABLE", "PROTOCOL_INCOMPATIBLE"]);
 
 export async function* withStreamRetry(
   startAttempt: (clientSignal: AbortSignal) => AsyncIterable<CanonicalEvent>,
@@ -63,8 +63,11 @@ export async function* withStreamRetry(
       return;
     } catch (error) {
       const relayError = error instanceof RelayError ? error : undefined;
-      if (contentForwarded || clientSignal.aborted || relayError === undefined
-        || !STREAM_RETRY_CODES.has(relayError.code) || attempt >= retryDelaysMs.length) throw error;
+      // Non-retryable UPSTREAM_UNAVAILABLE (such as deterministic HTTP 4xx) must fail immediately.
+      const canRetry = relayError !== undefined
+        && (relayError.code === "PROTOCOL_INCOMPATIBLE"
+          || (relayError.code === "UPSTREAM_UNAVAILABLE" && relayError.retryable));
+      if (contentForwarded || clientSignal.aborted || !canRetry || attempt >= retryDelaysMs.length) throw error;
       onRetry?.(relayError);
       const delayMs = retryDelaysMs[attempt] ?? 0;
       if (delayMs > 0) await waitAbortable(delayMs, clientSignal);

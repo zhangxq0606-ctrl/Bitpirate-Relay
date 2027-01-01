@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  prefixDigests,
   prefixFingerprint,
   rawPrefixFingerprint,
   rawToolFingerprint,
@@ -24,6 +25,13 @@ test("prefix normalization keeps fingerprint invariant across tool reordering an
   assert.notEqual(rawPrefixFingerprint(msgEmpty, [toolB, toolA], "sys"), rawPrefixFingerprint(msgEmpty, [toolA, toolB], "sys"));
   assert.equal(rawPrefixFingerprint(msgEmpty, [toolA, toolB], "sys"), prefixFingerprint(msgEmpty, [toolA, toolB], "sys"));
   assert.notEqual(rawToolFingerprint([toolB, toolA]), rawToolFingerprint([toolA, toolB]));
+
+  for (const tools of [undefined, [], [toolA, toolB], [toolB, toolA]] as const) {
+    const combined = prefixDigests(msgEmpty, tools, "sys");
+    assert.equal(combined.prefixFingerprint, prefixFingerprint(msgEmpty, tools, "sys"));
+    assert.equal(combined.rawPrefixFingerprint, rawPrefixFingerprint(msgEmpty, tools, "sys"));
+    assert.equal(combined.rawToolFingerprint, rawToolFingerprint(tools));
+  }
 });
 
 test("writeChatRequestLog emits only allowlisted structured metadata", () => {
@@ -43,6 +51,8 @@ test("writeChatRequestLog emits only allowlisted structured metadata", () => {
     cacheHitRatio: 0.9,
     credit: 0.02,
     prefixFingerprint: "abc123",
+    reasoningEffort: "low",
+    finishReason: "stop",
   }, line => lines.push(line));
   assert.equal(lines.length, 1);
   const parsed = JSON.parse(lines[0]!) as Record<string, unknown>;
@@ -50,5 +60,7 @@ test("writeChatRequestLog emits only allowlisted structured metadata", () => {
   assert.equal(parsed.firstEventMs, 30);
   assert.equal(parsed.firstTextMs, 56);
   assert.equal(parsed.cacheHitRatio, 0.9);
+  assert.equal(parsed.reasoningEffort, "low");
+  assert.equal(parsed.finishReason, "stop");
   assert.equal(parsed.messages, undefined);
 });

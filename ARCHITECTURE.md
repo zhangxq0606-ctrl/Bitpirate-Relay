@@ -32,8 +32,9 @@ Both the outgoing WorkBuddy request builder and the `prefixFingerprint` hash con
 
 - **Tool first-frame alignment**: `OpenAIStreamEncoder` buffers `tool_call_start` until the first non-empty function name arrives so downstream harnesses never receive empty tool names.
 - **Strict SSE integrity**: `parseWorkBuddySse` validates UTF-8 decoding (fatal), frame size (≤8 MiB), JSON object structure, finish reasons, tool indices, and rejects content emitted after finish.
-- **Bounded retries**: `withStreamRetry` retries only `UPSTREAM_UNAVAILABLE` and `PROTOCOL_INCOMPATIBLE` with `[400, 1200] ms` backoff **before** any text or tool call delta has been forwarded. `RATE_LIMITED` is never retried automatically; valid `Retry-After` headers are surfaced verbatim.
-- **Timeouts & cancellation**: `withChatBudget` enforces first-event (`60s`), idle (`120s`), and total (`30m`) budgets. Client disconnects immediately abort the upstream fetch so cancelled generations stop consuming credits.
+- **Bounded retries**: `withStreamRetry` retries only `PROTOCOL_INCOMPATIBLE` and retryable `UPSTREAM_UNAVAILABLE` errors (non-retryable 4xx responses fail immediately) with `[400, 1200] ms` backoff **before** any text or tool call delta has been forwarded. `RATE_LIMITED` is never retried automatically; valid `Retry-After` headers are surfaced verbatim.
+- **Reactive OAuth 401 refresh**: If upstream rejects a locally-unexpired OAuth access token with HTTP 401 (never HTTP 403), `WorkBuddyClient` triggers at most one single-flight refresh and replays the request once only when the access token rotates.
+- **Timeouts & cancellation**: `withChatBudget` enforces first-event (`30s`), idle (`120s`), and total (`30m`) budgets. Client disconnects immediately abort the upstream fetch so cancelled generations stop consuming credits and are logged as `aborted` without an upstream `errorCode`.
 
 ### Cross-Platform Layer (`src/platform/`)
 
@@ -47,7 +48,7 @@ All OS-specific logic is isolated under `src/platform/`:
   - Windows: OS-managed PowerShell Named Mutex (`Local\BitpirateRelay.<namespace>.<hash>`) automatically released if the helper exits.
   - POSIX: Pure Node.js atomic `wx` lockfile with periodic heartbeats and stale dead-PID recovery.
 - **Autostart (`autostart.ts`)**:
-  - Windows: Hidden `start-relay.vbs` launched by Task Scheduler (`BitpirateRelay`), falling back to HKCU Run key if `schtasks` fails.
+  - Windows: Hidden `start-relay.vbs` launched by Task Scheduler (`BitpirateRelay`), falling back to HKCU Run key if `schtasks` fails. Detached daemon startup merges loopback and domestic WorkBuddy endpoints into `NO_PROXY` before Node initializes `--use-env-proxy`.
   - macOS: `~/Library/LaunchAgents/dev.bitpirate.relay.plist` (`RunAtLoad`, `KeepAlive`, `ProcessType: Background`) snapshotting Node's absolute path and proxy variables (including domestic `NO_PROXY`). `stop`/`off` always run `launchctl bootout` before sending `SIGTERM`.
 - **Runtime bootstrap (`bin/bpr.js` + `src/cli/ensure-build.ts`)**: Unified cross-platform Node entry. In a source checkout, a self-contained incremental builder (SHA-256 input/output cache + cross-process lock) compiles `src/` on demand before executing. Offline commands skip proxy re-exec; network commands re-exec once with `--use-env-proxy` after merging domestic `NO_PROXY` hosts.
 

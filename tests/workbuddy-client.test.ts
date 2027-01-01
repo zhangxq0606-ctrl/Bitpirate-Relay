@@ -44,3 +44,76 @@ test("WorkBuddyClient parses Retry-After and redacts long tokens in upstream err
     return true;
   });
 });
+
+test("WorkBuddyClient performs one reactive refresh on OAuth HTTP 401 and skips HTTP 403", async () => {
+  const seenAuth: string[] = [];
+  let refreshCalls = 0;
+  const sseBody = 'data: {"id":"1","model":"m","choices":[{"index":0,"delta":{"content":"recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+  const client = new WorkBuddyClient({
+    baseUrl: "https://copilot.tencent.com/v2",
+    credentialProvider: {
+      async getCredential() { return { accessToken: "stale", refreshToken: "r1", expiresAt: 9_999_999_999 }; },
+      async refreshRejected(rejected, _signal, onRefreshWait) {
+        refreshCalls += 1;
+        assert.equal(rejected.accessToken, "stale");
+        onRefreshWait?.(14);
+        return { accessToken: "fresh", refreshToken: "r2", expiresAt: 9_999_999_999 };
+      },
+    },
+    fetch: async (_url, init) => {
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      seenAuth.push(auth);
+      if (auth === "Bearer stale") return new Response(JSON.stringify({ code: 40101, msg: "expired" }), { status: 401 });
+      return new Response(sseBody, { status: 200, headers: { "content-type": "text/event-stream" } });
+    },
+  });
+
+  const events = [];
+  for await (const event of client.stream({ model: "m", messages: [{ role: "user", content: "hi" }], stream: true }, new AbortController().signal)) {
+    events.push(event);
+  }
+  assert.equal(refreshCalls, 1);
+  assert.deepEqual(seenAuth, ["Bearer stale", "Bearer fresh"]);
+  assert.ok(events.some(e => e.type === "auth_timing" && e.refreshWaitMs === 14));
+  assert.ok(events.some(e => e.type === "text_delta" && e.text === "recovered"));
+
+  // HTTP 403 must never trigger reactive refresh.
+  let forbiddenRefresh = 0;
+  let forbiddenPosts = 0;
+  const forbiddenClient = new WorkBuddyClient({
+    baseUrl: "https://copilot.tencent.com/v2",
+    credentialProvider: {
+      async getCredential() { return { accessToken: "tok", refreshToken: "r1", expiresAt: 9_999_999_999 }; },
+      async refreshRejected() { forbiddenRefresh += 1; return { accessToken: "new", refreshToken: "r2", expiresAt: 9_999_999_999 }; },
+    },
+    fetch: async () => {
+      forbiddenPosts += 1;
+      return new Response(JSON.stringify({ code: 40309, msg: "restricted" }), { status: 403 });
+    },
+  });
+  await assert.rejects(async () => {
+    for await (const _ of forbiddenClient.stream({ model: "m", messages: [{ role: "user", content: "hi" }], stream: true }, new AbortController().signal)) { /* drain */ }
+  }, { code: "UPSTREAM_AUTH_FAILED", status: 403 });
+  assert.equal(forbiddenRefresh, 0);
+  assert.equal(forbiddenPosts, 1);
+
+  // Repeated 401 after rotation never loops.
+  let loopRefresh = 0;
+  let loopPosts = 0;
+  const loopClient = new WorkBuddyClient({
+    baseUrl: "https://copilot.tencent.com/v2",
+    credentialProvider: {
+      async getCredential() { return { accessToken: "old", refreshToken: "r1", expiresAt: 9_999_999_999 }; },
+      async refreshRejected() { loopRefresh += 1; return { accessToken: "rotated", refreshToken: "r2", expiresAt: 9_999_999_999 }; },
+    },
+    fetch: async () => {
+      loopPosts += 1;
+      return new Response(JSON.stringify({ code: 40102, msg: "revoked" }), { status: 401 });
+    },
+  });
+  await assert.rejects(async () => {
+    for await (const _ of loopClient.stream({ model: "m", messages: [{ role: "user", content: "hi" }], stream: true }, new AbortController().signal)) { /* drain */ }
+  }, { code: "UPSTREAM_AUTH_FAILED", status: 401 });
+  assert.equal(loopRefresh, 1);
+  assert.equal(loopPosts, 2);
+});

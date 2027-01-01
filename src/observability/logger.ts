@@ -1,8 +1,8 @@
 import { appendFile, chmod, rename, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import type { CanonicalMessage, CanonicalToolDefinition } from "../core/types.js";
-import { canonicalPrefix, rawCanonicalPrefix } from "../core/prefix.js";
+import type { CanonicalFinishReason, CanonicalMessage, CanonicalToolDefinition, ReasoningEffort } from "../core/types.js";
+import { canonicalMessages, canonicalPrefix, canonicalToolView, rawCanonicalPrefix } from "../core/prefix.js";
 import { ensureSecureDir, resolveAppPaths } from "../platform/paths.js";
 
 export interface ChatRequestLogEntry {
@@ -34,6 +34,9 @@ export interface ChatRequestLogEntry {
   rawToolFingerprint?: string;
   /** Number of tool definitions the client supplied. */
   toolCount?: number;
+  reasoningEffort?: ReasoningEffort;
+  finishReason?: CanonicalFinishReason;
+  httpStatus?: number;
   errorCode?: string;
   /** The stalled stream was replayed automatically before this outcome. */
   autoRetried?: boolean;
@@ -67,7 +70,41 @@ export function rawPrefixFingerprint(
 }
 
 function digest(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 12);
+  return digestText(JSON.stringify(value));
+}
+
+function digestText(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 12);
+}
+
+/**
+ * Computes normalized prefix, raw prefix, and raw tool digests in a single pass,
+ * serializing the canonical message array once without deep-cloning tool schemas.
+ * Digests are byte-for-byte identical to calling the three standalone functions.
+ */
+export function prefixDigests(
+  messages: readonly CanonicalMessage[],
+  tools: readonly CanonicalToolDefinition[] | undefined,
+  defaultSystemPrompt?: string,
+): { prefixFingerprint: string; rawPrefixFingerprint: string; rawToolFingerprint?: string } {
+  const messagesJson = JSON.stringify(canonicalMessages(messages, defaultSystemPrompt));
+  if (!tools?.length) {
+    const fingerprint = digestText(`{"messages":${messagesJson}}`);
+    return { prefixFingerprint: fingerprint, rawPrefixFingerprint: fingerprint };
+  }
+  const rawTools = tools.map(canonicalToolView);
+  const sortedTools = [...rawTools].sort((left, right) =>
+    left.function.name < right.function.name ? -1 : left.function.name > right.function.name ? 1 : 0);
+  const rawToolsJson = JSON.stringify(rawTools);
+  const alreadySorted = rawTools.every((tool, index) => tool === sortedTools[index]);
+  const sortedToolsJson = alreadySorted ? rawToolsJson : JSON.stringify(sortedTools);
+  const normalized = digestText(`{"messages":${messagesJson},"tools":${sortedToolsJson}}`);
+  const raw = alreadySorted ? normalized : digestText(`{"messages":${messagesJson},"tools":${rawToolsJson}}`);
+  return {
+    prefixFingerprint: normalized,
+    rawPrefixFingerprint: raw,
+    rawToolFingerprint: digest(tools),
+  };
 }
 
 export function rawToolFingerprint(tools: readonly CanonicalToolDefinition[] | undefined): string | undefined {
@@ -100,6 +137,9 @@ export function writeChatRequestLog(entry: ChatRequestLogEntry, sink: LogSink): 
   if (entry.rawPrefixFingerprint !== undefined) payload.rawPrefixFingerprint = entry.rawPrefixFingerprint;
   if (entry.rawToolFingerprint !== undefined) payload.rawToolFingerprint = entry.rawToolFingerprint;
   if (entry.toolCount !== undefined) payload.toolCount = entry.toolCount;
+  if (entry.reasoningEffort !== undefined) payload.reasoningEffort = entry.reasoningEffort;
+  if (entry.finishReason !== undefined) payload.finishReason = entry.finishReason;
+  if (entry.httpStatus !== undefined) payload.httpStatus = entry.httpStatus;
   if (entry.errorCode !== undefined) payload.errorCode = entry.errorCode;
   if (entry.autoRetried !== undefined) payload.autoRetried = entry.autoRetried;
   if (entry.retryAfterMs !== undefined) payload.retryAfterMs = Math.round(entry.retryAfterMs);

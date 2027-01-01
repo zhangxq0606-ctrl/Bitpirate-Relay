@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectGlobalRelayConfig, isDaemonPidVerified } from "../src/cli/service-launch.js";
+import { daemonSpawnEnv, inspectGlobalRelayConfig, isDaemonPidVerified } from "../src/cli/service-launch.js";
 
 test("inspectGlobalRelayConfig checks alignment for custom provider IDs and JSONC comments", () => {
   const aligned = inspectGlobalRelayConfig(`{
@@ -41,4 +41,12 @@ test("isDaemonPidVerified accepts only matching /v1/status PID responses", async
   assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", wrongPidFetch), false);
   assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", unauthorizedFetch), false);
   assert.equal(await isDaemonPidVerified(17878, 4321, "local-key", failingFetch), false);
+});
+
+test("daemonSpawnEnv merges loopback and domestic NO_PROXY hosts without mutating caller env", () => {
+  const callerEnv: NodeJS.ProcessEnv = { HTTPS_PROXY: "http://127.0.0.1:7897", NO_PROXY: "localhost,.corp.example" };
+  const childEnv = daemonSpawnEnv(callerEnv);
+  assert.equal(callerEnv.NO_PROXY, "localhost,.corp.example");
+  assert.equal(childEnv.HTTPS_PROXY, "http://127.0.0.1:7897");
+  assert.equal(childEnv.NO_PROXY, "localhost,.corp.example,127.0.0.1,::1,copilot.tencent.com,www.codebuddy.cn");
 });

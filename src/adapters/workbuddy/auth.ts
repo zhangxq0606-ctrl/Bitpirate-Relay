@@ -52,6 +52,15 @@ export interface WorkBuddyCredentialStore {
 
 export interface WorkBuddyCredentialProvider {
   getCredential(signal: AbortSignal, onRefreshWait?: (durationMs: number) => void): Promise<WorkBuddyCredential>;
+  /**
+   * Forces a single shared refresh after upstream rejected a still-unexpired
+   * access token with HTTP 401. Never used for HTTP 403 account denials.
+   */
+  refreshRejected?(
+    rejected: WorkBuddyCredential,
+    signal: AbortSignal,
+    onRefreshWait?: (durationMs: number) => void,
+  ): Promise<WorkBuddyCredential>;
 }
 
 export interface OAuthLoginSession {
@@ -234,6 +243,20 @@ export class RefreshingOAuthProvider implements WorkBuddyCredentialProvider {
     }
     const started = performance.now();
     try { return await this.#refreshShared(credential); }
+    finally { onRefreshWait?.(performance.now() - started); }
+  }
+
+  async refreshRejected(
+    rejected: WorkBuddyCredential,
+    _signal: AbortSignal,
+    onRefreshWait?: (durationMs: number) => void,
+  ): Promise<WorkBuddyCredential> {
+    const cached = await this.#loadValidCredential();
+    if (cached && cached.accessToken !== rejected.accessToken && cached.expiresAt - nowSeconds() > REFRESH_SKEW_SECONDS) {
+      return cached;
+    }
+    const started = performance.now();
+    try { return await this.#refreshShared(rejected); }
     finally { onRefreshWait?.(performance.now() - started); }
   }
 

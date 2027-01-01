@@ -35,19 +35,39 @@ export function canonicalPrefix(
   tools: readonly CanonicalToolDefinition[] | undefined,
   defaultSystemPrompt?: string,
 ): { messages: CanonicalMessageShape[]; tools?: CanonicalTool[] } {
+  const prefix: { messages: CanonicalMessageShape[]; tools?: CanonicalTool[] } = {
+    messages: canonicalMessages(messages, defaultSystemPrompt),
+  };
+  if (tools?.length) prefix.tools = canonicalTools(tools);
+  return prefix;
+}
+
+export function canonicalMessages(
+  messages: readonly CanonicalMessage[],
+  defaultSystemPrompt?: string,
+): CanonicalMessageShape[] {
   const mapped = messages.map(canonicalMessage);
   if (defaultSystemPrompt !== undefined && mapped[0]?.role !== "system") {
     mapped.unshift({ role: "system", content: defaultSystemPrompt });
   }
-  const prefix: { messages: CanonicalMessageShape[]; tools?: CanonicalTool[] } = { messages: mapped };
-  if (tools?.length) prefix.tools = canonicalTools(tools);
-  return prefix;
+  return mapped;
 }
 
 export function canonicalTools(tools: readonly CanonicalToolDefinition[]): CanonicalTool[] {
   return [...tools]
     .sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
     .map(canonicalTool);
+}
+
+export function canonicalToolView(tool: CanonicalToolDefinition): CanonicalTool {
+  return {
+    type: "function" as const,
+    function: {
+      name: tool.name,
+      ...(tool.description === undefined ? {} : { description: tool.description }),
+      parameters: tool.parameters,
+    },
+  };
 }
 
 function canonicalTool(tool: CanonicalToolDefinition): CanonicalTool {
@@ -73,11 +93,9 @@ export function rawCanonicalPrefix(
   tools: readonly CanonicalToolDefinition[] | undefined,
   defaultSystemPrompt?: string,
 ): { messages: CanonicalMessageShape[]; tools?: CanonicalTool[] } {
-  const mapped = messages.map(canonicalMessage);
-  if (defaultSystemPrompt !== undefined && mapped[0]?.role !== "system") {
-    mapped.unshift({ role: "system", content: defaultSystemPrompt });
-  }
-  const prefix: { messages: CanonicalMessageShape[]; tools?: CanonicalTool[] } = { messages: mapped };
+  const prefix: { messages: CanonicalMessageShape[]; tools?: CanonicalTool[] } = {
+    messages: canonicalMessages(messages, defaultSystemPrompt),
+  };
   if (tools?.length) prefix.tools = tools.map(canonicalTool);
   return prefix;
 }
