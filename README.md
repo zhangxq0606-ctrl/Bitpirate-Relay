@@ -23,7 +23,7 @@ Next: run `opencode` (or `bpr run "Summarize this repository"`).
 npm install -g bitpirate-relay
 ```
 
-安装后即可在任意目录运行 `bpr`（或 `bitpirate-relay`）。默认 Provider ID 为 `bitpirate-relay`，默认守护端口为 `17878`，与现有本地配置互不冲突。
+安装后即可在任意目录运行 `bpr`（或 `bitpirate-relay`）。默认 Provider ID 为 `bitpirate-relay`，默认守护端口为 `17878`，与现有本地配置互不冲突。后续有新版本时，`bpr` 会在后台每 24 小时轻量检测一次并在终端或 `bpr serve doctor` 给出单行升级提示（可用 `BPR_NO_UPDATE_CHECK=1` 关闭）；升级执行 `npm install -g bitpirate-relay@latest && bpr serve restart`。
 
 > 其他安装方式：从 [GitHub Releases](https://github.com/zhangxq0606-ctrl/Bitpirate-Relay/releases) 下载 `.tgz` 后运行 `npm install -g ./bitpirate-relay-<version>.tgz`；或源码安装（`git clone https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git && cd Bitpirate-Relay && npm ci && npm run build:runtime && npm link`）。
 

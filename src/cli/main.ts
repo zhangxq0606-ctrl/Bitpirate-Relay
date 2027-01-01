@@ -1,22 +1,11 @@
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { resolveAppPaths } from "../platform/paths.js";
 import { runAuthCli } from "./auth-cli.js";
 import { runInit } from "./init-cli.js";
 import { launchOpenCode } from "./opencode-launch.js";
 import { runService } from "./service-launch.js";
+import { printCachedUpdateNotice, readPackageVersion } from "./update-check.js";
 import { runUsageSummary } from "./usage-summary.js";
-
-function readVersion(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  for (const candidate of [resolve(here, "../.."), resolve(here, "../../..")]) {
-    try {
-      const pkg = JSON.parse(readFileSync(join(candidate, "package.json"), "utf8")) as { version?: string };
-      if (typeof pkg.version === "string") return pkg.version;
-    } catch { /* Try next candidate. */ }
-  }
-  return "0.0.0";
-}
 
 function printHelp(): void {
   console.log(`Bitpirate Relay (bpr) — Local OpenAI-compatible relay for WorkBuddy & OpenCode
@@ -46,14 +35,16 @@ export async function runCli(args: string[]): Promise<number> {
       return 0;
     }
     if (first === "--version" || first === "-v" || first === "version") {
-      console.log(readVersion());
+      console.log(readPackageVersion());
       return 0;
     }
     if (first === "init") {
       return await runInit(args.slice(1));
     }
     if (first === "auth") {
-      return await runAuthCli(args.slice(1));
+      const code = await runAuthCli(args.slice(1));
+      await printCachedUpdateNotice(resolveAppPaths().updateCheckPath);
+      return code;
     }
     if (first === "serve") {
       await runService(args.slice(1));

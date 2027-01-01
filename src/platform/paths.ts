@@ -20,6 +20,7 @@ export interface AppPaths {
   locksDir: string;
   stableStatePath: string;
   liveStatePath: string;
+  updateCheckPath: string;
   vbsPath: string;
   launchAgentPath: string;
   serviceOutLogPath: string;
@@ -56,6 +57,7 @@ export function resolveAppPaths(
     locksDir: join(runtimeDir, "locks"),
     stableStatePath: join(runtimeDir, "service-key.json"),
     liveStatePath: join(runtimeDir, "service-state.json"),
+    updateCheckPath: join(runtimeDir, "update-check.json"),
     vbsPath: join(runtimeDir, "start-relay.vbs"),
     launchAgentPath: join(home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`),
     serviceOutLogPath: join(runtimeDir, "service.out.log"),

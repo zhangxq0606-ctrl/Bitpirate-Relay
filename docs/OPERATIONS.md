@@ -134,8 +134,23 @@ Environment variable overrides are documented in [`.env.example`](../.env.exampl
 ## Logs & Usage Ledger
 
 - **Request log** (`logs/relay.log`, rotates at 5 MiB to `relay.log.1`): allowlisted JSONL metadata (timing, token counts, cache hits, credit, prefix fingerprints, `reasoningEffort`, `finishReason`, error code & `httpStatus` on errors, `coldPrefix` flag; client cancellations log `status: "aborted"` without an upstream `errorCode`). Never logs message contents, images, or credentials.
-- **Service log** (`logs/service.log`, rotates at 1 MiB to `service.log.1`): daemon lifecycle and background OAuth pre-refresh events.
+- **Service log** (`logs/service.log`, rotates at 1 MiB to `service.log.1`): daemon lifecycle, background OAuth pre-refresh, and update discovery events.
 - **Usage ledger** (`usage.jsonl`, append-only, never rotated): summarize anytime with `bpr usage`.
+
+## Upgrading & Update Notifications
+
+Upgrade a global npm installation and restart the persistent daemon:
+
+```bash
+npm install -g bitpirate-relay@latest && bpr serve restart
+```
+
+`bpr` performs a lightweight, non-blocking version check at most once every 24 hours (cached in `<dataDir>/runtime/update-check.json`, 2-second timeout, `registry.npmjs.org` with `registry.npmmirror.com` fallback). When a newer release exists:
+
+- `bpr serve doctor` prints the available version and upgrade command inline.
+- Interactive commands (`bpr`, `bpr serve status/start/restart/install`, `bpr auth ...`) print a one-line notice to `stderr` from the local cache without making blocking network calls.
+- Machine-readable/offline commands (`--version`, `models`, `config`, `usage`, `serve print-config`) stay strictly offline and never emit update notices.
+- Set `BPR_NO_UPDATE_CHECK=1` to disable update checks completely (also automatically disabled when `CI=true`).
 
 ## Troubleshooting
 

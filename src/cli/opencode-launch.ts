@@ -18,6 +18,8 @@ import {
 } from "../config/env.js";
 import { loadUserConfig, type RelayUserConfig } from "../config/store.js";
 import { createFileSink, createUsageLedger } from "../observability/logger.js";
+import { resolveAppPaths } from "../platform/paths.js";
+import { printCachedUpdateNotice, refreshUpdateCacheIfStale } from "./update-check.js";
 import {
   describeOpenCodeConfig,
   describeShadowedRelayTransport,
@@ -268,6 +270,10 @@ export async function launchOpenCode(args: string[], env: NodeJS.ProcessEnv = pr
     console.log(JSON.stringify(describeOpenCodeConfig(preview, providerId), null, 2));
     return 0;
   }
+
+  const updateCachePath = resolveAppPaths(env).updateCheckPath;
+  await printCachedUpdateNotice(updateCachePath, undefined, env);
+  void refreshUpdateCacheIfStale({ cachePath: updateCachePath, env }).catch(() => undefined);
 
   const relayKey = randomBytes(32).toString("hex");
   const logSink = createFileSink();

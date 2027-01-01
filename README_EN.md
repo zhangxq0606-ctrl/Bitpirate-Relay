@@ -23,7 +23,7 @@ Requirements: Windows 10/11 (built-in Windows PowerShell 5.1 works out of the bo
 npm install -g bitpirate-relay
 ```
 
-Once installed, `bpr` (and `bitpirate-relay`) are available from any directory. Defaults use provider ID `bitpirate-relay` and daemon port `17878` to stay isolated from existing local setups.
+Once installed, `bpr` (and `bitpirate-relay`) are available from any directory. Defaults use provider ID `bitpirate-relay` and daemon port `17878` to stay isolated from existing local setups. `bpr` checks for new npm releases in the background at most once every 24 hours and prints a one-line upgrade hint in interactive commands or `bpr serve doctor` (opt out with `BPR_NO_UPDATE_CHECK=1`); upgrade with `npm install -g bitpirate-relay@latest && bpr serve restart`.
 
 > Alternative install methods: download a prebuilt `.tgz` from [GitHub Releases](https://github.com/zhangxq0606-ctrl/Bitpirate-Relay/releases) and run `npm install -g ./bitpirate-relay-<version>.tgz`, or build from source (`git clone https://github.com/zhangxq0606-ctrl/Bitpirate-Relay.git && cd Bitpirate-Relay && npm ci && npm run build:runtime && npm link`).
 

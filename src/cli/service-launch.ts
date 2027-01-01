@@ -37,11 +37,22 @@ import {
 } from "./client-config.js";
 import { collectAuthStatus } from "./oauth-status.js";
 import { buildOpenCodeInlineConfig, buildRouteDescriptors, resolveDefaultRouteId, stripJsonc } from "./opencode-launch.js";
+import {
+  checkForUpdate,
+  formatUpdateNotice,
+  isNewerVersion,
+  isUpdateCheckDisabled,
+  printCachedUpdateNotice,
+  readPackageVersion,
+  refreshUpdateCacheIfStale,
+  UPDATE_CHECK_INTERVAL_MS,
+} from "./update-check.js";
 
 const LOOPBACK = "127.0.0.1";
 const PRE_REFRESH_WINDOW_SECONDS = 30 * 60;
 const PRE_REFRESH_INTERVAL_MS = 10 * 60_000;
 const PRE_REFRESH_INITIAL_DELAY_MS = 15_000;
+const UPDATE_CHECK_INITIAL_DELAY_MS = 30_000;
 const MAX_SERVICE_LOG_BYTES = 1024 * 1024;
 const serviceScriptPath = fileURLToPath(import.meta.url);
 
@@ -182,6 +193,37 @@ function startPreRefreshLoop(
   };
 }
 
+function startUpdateCheckLoop(
+  cachePath: string,
+  currentVersion: string,
+  logService: (event: string, fields?: Record<string, unknown>) => Promise<void>,
+): () => void {
+  if (isUpdateCheckDisabled(process.env)) return () => {};
+  let active = false;
+  let lastLoggedVersion: string | undefined;
+  const sweep = async () => {
+    if (active) return;
+    active = true;
+    try {
+      const cache = await refreshUpdateCacheIfStale({ cachePath });
+      if (cache && isNewerVersion(currentVersion, cache.latestVersion) && cache.latestVersion !== lastLoggedVersion) {
+        lastLoggedVersion = cache.latestVersion;
+        await logService("update.available", { currentVersion, latestVersion: cache.latestVersion });
+      }
+    } finally {
+      active = false;
+    }
+  };
+  const initialTimer = setTimeout(() => void sweep(), UPDATE_CHECK_INITIAL_DELAY_MS);
+  initialTimer.unref?.();
+  const intervalTimer = setInterval(() => void sweep(), UPDATE_CHECK_INTERVAL_MS);
+  intervalTimer.unref?.();
+  return () => {
+    clearTimeout(initialTimer);
+    clearInterval(intervalTimer);
+  };
+}
+
 async function childMain(): Promise<void> {
   const paths = resolveAppPaths();
   const logService = createServiceLogger(paths.serviceLogPath);
@@ -196,6 +238,7 @@ async function childMain(): Promise<void> {
   const logSink = createFileSink(paths.logPath);
   const ledgerSink = createUsageLedger(paths.ledgerPath);
   const startedAt = new Date().toISOString();
+  const currentVersion = readPackageVersion();
   const server = createRelayServer(
     { host: LOOPBACK, port: stable.port, apiKey: stable.apiKey },
     {
@@ -203,22 +246,28 @@ async function childMain(): Promise<void> {
       chatTimeouts: resolveChatTimeouts(process.env),
       ...(logSink ? { logSink } : {}),
       ...(ledgerSink ? { ledgerSink } : {}),
-      statusProvider: async () => ({
-        pid: process.pid,
-        startedAt,
-        models: runtime.routes.map(route => route.id),
-        auth: await Promise.all(runtime.providers.map(async entry => ({
-          source: entry.slotId,
-          ...(await entry.provider.inspect()),
-        }))),
-      }),
+      statusProvider: async () => {
+        const update = await checkForUpdate({ cachePath: paths.updateCheckPath, currentVersion, allowNetwork: false });
+        return {
+          pid: process.pid,
+          version: currentVersion,
+          ...(update.updateAvailable && update.latestVersion ? { latestVersion: update.latestVersion } : {}),
+          startedAt,
+          models: runtime.routes.map(route => route.id),
+          auth: await Promise.all(runtime.providers.map(async entry => ({
+            source: entry.slotId,
+            ...(await entry.provider.inspect()),
+          }))),
+        };
+      },
     },
   );
   await new Promise<void>(resolve => server.listen(stable.port, LOOPBACK, resolve));
   const live: LiveState = { port: stable.port, pid: process.pid, startedAt };
   await writeSecureFile(paths.liveStatePath, `${JSON.stringify(live, null, 2)}\n`);
   const stopPreRefresh = startPreRefreshLoop(runtime.providers, logService);
-  void logService("daemon.started", { port: stable.port, pid: process.pid, modelCount: runtime.routes.length });
+  const stopUpdateCheck = startUpdateCheckLoop(paths.updateCheckPath, currentVersion, logService);
+  void logService("daemon.started", { port: stable.port, pid: process.pid, version: currentVersion, modelCount: runtime.routes.length });
   process.send?.({ port: stable.port });
 
   let exiting = false;
@@ -226,6 +275,7 @@ async function childMain(): Promise<void> {
     if (exiting) return;
     exiting = true;
     stopPreRefresh();
+    stopUpdateCheck();
     await rm(paths.liveStatePath, { force: true }).catch(() => undefined);
     process.exit(code);
   };
@@ -369,16 +419,19 @@ async function stop(): Promise<void> {
 }
 
 async function status(): Promise<void> {
+  const paths = resolveAppPaths();
   const live = await probe();
   const autostart = await inspectAutostart();
   if (live) {
     console.log(`bpr serve: running (port ${live.port}, pid ${live.pid}, started ${live.startedAt})`);
     console.log(`autostart: ${autostart.summary}`);
+    await printCachedUpdateNotice(paths.updateCheckPath);
     return;
   }
-  const configured = await readJson(resolveAppPaths().stableStatePath) as StableState | undefined;
+  const configured = await readJson(paths.stableStatePath) as StableState | undefined;
   console.log(`bpr serve: stopped (${configured ? `configured port ${configured.port}` : "not initialized; run bpr serve install"})`);
   console.log(`autostart: ${autostart.summary}`);
+  await printCachedUpdateNotice(paths.updateCheckPath);
   process.exitCode = 1;
 }
 
@@ -597,7 +650,16 @@ export async function runDoctor(options: { expectOpenCodeConfig?: boolean } = {}
     : undefined;
   const authLines = await collectAuthStatus(buildAuthStatusEntries(userConfig));
   const autostart = await inspectAutostart();
+  const currentVersion = readPackageVersion();
+  const update = await checkForUpdate({ cachePath: paths.updateCheckPath, currentVersion, allowNetwork: true });
 
+  console.log(`Version:       v${currentVersion}`);
+  if (update.updateAvailable && update.latestVersion) {
+    const notice = formatUpdateNotice(currentVersion, update.latestVersion);
+    if (notice) console.log(`Update:        ${notice}`);
+  } else if (update.latestVersion) {
+    console.log(`Update:        up to date (latest v${update.latestVersion})`);
+  }
   console.log(`Daemon:        ${live ? `running (port ${live.port}, pid ${live.pid}, started ${live.startedAt})` : "stopped"}`);
   if (liveStatus && Array.isArray(liveStatus.models)) {
     console.log(`Loaded routes: ${liveStatus.models.length}`);
@@ -685,6 +747,7 @@ export async function runService(args: string[]): Promise<void> {
   if (command === "start") {
     const live = await start();
     console.log(`bpr serve: running (port ${live.port}, pid ${live.pid})`);
+    await printCachedUpdateNotice(resolveAppPaths().updateCheckPath);
     return;
   }
   if (command === "stop") return await stop();
@@ -692,6 +755,7 @@ export async function runService(args: string[]): Promise<void> {
     if (await probe()) await stop();
     const live = await start();
     console.log(`bpr serve: restarted (port ${live.port}, pid ${live.pid})`);
+    await printCachedUpdateNotice(resolveAppPaths().updateCheckPath);
     return;
   }
   if (command === "status") return await status();
@@ -700,6 +764,7 @@ export async function runService(args: string[]): Promise<void> {
   if (command === "install") {
     const client = parseClientTarget(args.slice(1), "opencode");
     await installService({ client });
+    await printCachedUpdateNotice(resolveAppPaths().updateCheckPath);
     return;
   }
   if (command === "autostart") {
